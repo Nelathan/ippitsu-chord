@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use this exploratory software, please cite it using this metadata."
+title: "IppitsuChord"
+type: software
+authors:
+  - family-names: "Gaderbauer"
+    given-names: "Daniel"
+repository-code: "https://github.com/Nelathan/ippitsu-chord"
+version: 0.0.1
+date-released: 2026-08-14

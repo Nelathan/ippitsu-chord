@@ -1,0 +1,42 @@
+{
+  "_note": "Only entries with valid=true are reportable. Invalid entries are kept deliberately; see README LESSONS.",
+  "_setup": "German word list, words <=10 bytes, 60k train / 10k held-out, single CPU thread, Adam unless noted.",
+  "baselines_byte_alphabet": [
+    {"model": "unigram", "bits": 33.30, "valid": true},
+    {"model": "bigram",  "bits": 30.37, "valid": true},
+    {"model": "trigram", "bits": 30.31, "valid": true},
+    {"model": "4-gram",  "bits": 34.68, "valid": true, "note": "overfits under add-0.1 smoothing"}
+  ],
+  "free_chain_byte": [
+    {"r": 4,  "bits": 32.24, "params": 40968,   "epochs": 20, "valid": true},
+    {"r": 8,  "bits": 30.43, "params": 163856,  "epochs": 15, "valid": true},
+    {"r": 16, "bits": 29.67, "params": 655392,  "epochs": 12, "valid": true},
+    {"r": 32, "bits": 28.92, "params": 2621504, "epochs": 8,  "valid": true}
+  ],
+  "free_chain_bit_80step": [
+    {"r": 8,  "bits": 38.10, "epochs": 15, "valid": true, "cores": "nonnegative (== HMM with r states)"},
+    {"r": 16, "bits": 37.69, "epochs": 15, "valid": true, "cores": "nonnegative"},
+    {"r": 32, "bits": 35.10, "epochs": 6,  "valid": true, "cores": "born, not converged"},
+    {"r": 64, "bits": 36.15, "epochs": 3,  "valid": true, "cores": "born, matches r=32 epoch-for-epoch"}
+  ],
+  "canonical_byte_r8": [
+    {"retraction": "QR",            "bits": 41.51, "epochs": 3,  "residual": "1e-7 (brute-forced Z=1.0000001)", "valid": true},
+    {"retraction": "muon_quintic",  "bits": 30.21, "epochs": 5,  "residual": "~4e-1", "valid": false,
+     "why_invalid": "chain was never isometric, so Z != 1 and the loss rewarded inflating psi^2"},
+    {"retraction": "convergent_NS", "bits": 35.08, "epochs": 6,  "residual": "3.6e-7", "valid": true},
+    {"retraction": "convergent_NS", "bits": 32.45, "epochs": 20, "residual": "3.6e-7", "valid": true}
+  ],
+  "lock_dof_bit_80step_r8": [
+    {"lock": "full (St(2r,r), 1.5r^2 dof)", "bits": 37.99, "params": 9948, "epochs": 6, "residual": "2.4e-7", "valid": true},
+    {"lock": "cs (r^2 dof)",                "bits": 48.20, "params": 5020, "epochs": 6, "residual": "5.4e-7", "valid": true}
+  ],
+  "taper_byte": [
+    {"profile": "uniform r=16", "bits": 32.34, "params": 594000, "valid": false},
+    {"profile": "tapered",      "bits": 32.36, "params": 319000, "valid": false,
+     "why_invalid": "built on muon_quintic retraction; needs re-running with convergent_NS"}
+  ],
+  "effective_rank_byte_r8": {
+    "convergent_NS_20ep": [4.19, 4.18, 4.17, 3.47, 4.16, 4.82, 5.09, 4.04, 2.54],
+    "note": "participation ratio of state singular values per position, out of r=8"
+  }
+}
