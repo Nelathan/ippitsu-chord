@@ -29,9 +29,14 @@ context Gram instead. Any new gauge shortcut gets re-derived for the setting it
 is used in, not carried over.
 
 Run `uv run pytest -q` before and after touching `ortho.py`, `chain.py`,
-`gauge.py`, or `sweep.py`. The brute-force partition function, the POVM
-identity at the entry bond, and the gauge-equivalence tests are the only checks
-that cannot be fooled.
+`gauge.py`, `sweep.py`, or `vocab.py`. The brute-force partition function, the
+POVM identity at the entry bond, the gauge-equivalence tests, and the entropy
+identities in `test_vocab.py` are the only checks that cannot be fooled.
+
+Mutual information lower-bounds required bond dimension and does not predict
+it. Measured peak cut MI over the token tree is 1.84 bits, which would license
+`r = 2`, where the chain needs 256. Never cut a taper from an MI profile; the
+quantity that sets rank is the Schmidt spectrum across the cut (LESSONS 8).
 
 A conditioned result needs its control. A wider entry bond is extra parameters
 as well as a channel, so report the shuffled-context arm at matched parameters
@@ -59,6 +64,23 @@ top-level script.
 History lives in LESSONS and in `results/measured.json` under validity flags,
 never in the narrative. README and PLAN state only the current understanding;
 a retracted reading becomes a lesson, not a strikethrough.
+
+Before every commit, read README and PLAN and bring them to the state the
+commit leaves the project in. A measurement recorded only in
+`results/measured.json` and a commit message is undocumented: check that the
+open question it answers is marked answered, that any claim it refutes is gone
+rather than merely contradicted later in the file, that new modules and
+experiments appear in Layout and Quickstart, and that a number now superseded
+is not still presented as current. This is not a tidying step at the end of a
+session; a stale README is how a retracted reading gets believed twice.
+
+Reusable numerics belong in `src/ippitsu/` with tests, never inside a script.
+Anything a test cannot reach is not checked, and the identities such code must
+satisfy — entropies summing to a joint, a partition function equal to one, a
+mutual information vanishing at a trivial cut — are exactly the assertions that
+catch its bugs. Edit files with real edits; patching them through throwaway
+shell one-liners produces changes nobody can review and leaves lint behind.
+Run `uv run ruff check src tests scripts` alongside the tests.
 
 AGENTS, PLAN, and README are written in prose. No ordered lists, no bold slogan
 headers on list items; markdown stays at headings, tables for data, and code

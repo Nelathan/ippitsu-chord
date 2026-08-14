@@ -14,8 +14,13 @@ denominator.
 
 Two halves, probed separately. The static half is the generic prior over word
 forms, cheap so far. The contextual half is how a hidden state tilts that
-prior; it is barely probed, and it is where the design either works or
-doesn't.
+prior, and it is where the design either works or doesn't. It now works in
+sign: a real frozen latent reaches the chain through the entry bond and
+generalises across contexts never seen (Q7), spelling out a whole token from
+one vector with the partition function identically one. It does not yet work
+in magnitude — about a quarter of the available context bits are extracted,
+and the head is thirty-one times smaller than the softmax it is measured
+against rather than the hundreds the design is aiming at (Q9).
 
 ## Open questions
 
@@ -114,11 +119,15 @@ parameters. Dropping it for a cosine-sine parameterisation (r^2 instead of
 1.5 r^2 dof) costs ~10 bits/word at r=8. Worth revisiting at larger r where
 the relative loss may differ.
 
-Q6 — Re-run the taper. Shaping bond dimensions to the measured effective-rank
-profile appeared to match uniform r=16 at 54% of the parameters, but that run
-used the broken retraction. The idea survives; the number does not. Re-measure
-the profile under the fixed retraction, then re-cut — or let two-site sweeps
-choose the taper directly, which is the same idea done principled.
+Q6 — refuted in the form it was posed. Shaping bond dimensions to a measured
+mutual-information profile appeared to match uniform r=16 at 54% of the
+parameters, but that run used the broken retraction, and the idea itself has
+now failed on its own terms: MI lower-bounds required rank and does not predict
+it. Peak cut MI over the token tree is 1.84 bits, licensing r = 2 where 256 is
+needed (LESSONS 8). An MI-shaped taper would catastrophically under-provision.
+What survives is the goal, not the method: the taper should follow the Schmidt
+spectrum across each cut, which is measurable by sampling, or be discovered by
+two-site sweeps with SVD truncation, which is the same idea done properly.
 
 Q7 — answered: yes, the entry bond generalises across a continuous context.
 Fed the 1024-dimensional hidden state of a frozen LFM2.5-230M-Base as the
@@ -139,14 +148,64 @@ a token unigram table, so nothing downstream of it was readable. Keep a floor
 next to every conditioning number.
 
 Q9 — How far can the chain head actually go against a softmax? Open, and the
-gap is large. On frozen latents the chain reaches 11.419 bits/token where the
-model's own head reaches 4.834, so roughly 1.5 of the ~7 bits the latent
-carries about the next token are being extracted. Parameter count is 2.18M
-against 67.1M. Neither arm converged and only one seed was run. Before
-anything else: converge it, then raise r past 256 and widen the entry funnel,
-then ask whether the shortfall is capacity, the sweep trainer reaching site 0
-only twice per sweep, or the unit-norm boundary discarding the latent's
-magnitude.
+gap is large. On frozen latents with the raw hidden state and the embedding
+tree, the chain reaches 9.665 bits/token where the model's own head reaches
+4.834, so roughly 1.5 of the 6.44 bits the latent carries about the next token
+are being extracted, at 2.18M parameters against 67.1M. Neither arm converged
+and only one seed was run. Two free improvements have already landed — the raw
+latent rather than a centred one is worth 0.549 bits, and the embedding tree
+rather than frequency rank is worth 1.2 — so before adding machinery, exhaust
+what costs nothing. Then ask whether the shortfall is capacity, the sweep
+trainer reaching site 0 only twice per sweep, or the unit-norm boundary
+discarding the latent's magnitude, which is information thrown away by
+construction and cheap to restore as an extra coordinate.
+
+Q10 — answered: the vocabulary ordering is a binary tree, and choosing it well
+buys rank. A token id's bits are a path down a tree over the vocabulary, and
+raw BPE ids make that tree arbitrary. Rebuilt by recursive eigh bisection of
+the model's own output embedding, the chain reaches 10.708 bits/token at r=64
+where frequency-rank ordering needs r=256 for 10.870, and 9.665 against 10.870
+at matched r. Required bond dimension is therefore a property of the ordering
+as much as of the data — which is also why r=8 sufficed for structured word
+bytes and 256 was wanted for arbitrary ids. Open: whether a tree learned
+against the loss beats one derived from the embedding, and how far the rank
+falls if it does. Cheap, since ordering is measurable on a frozen model.
+
+Q11 — measured: the per-site profiles, from the frozen model's own predictive
+distributions, before any chain exists. Context demand I(h; x_k | x_<k) is flat
+at 0.20 to 0.62 bits across all sixteen levels and sums to 6.44, so a sideload
+should be uniform width and there is no taper to exploit on that axis; the
+guess that the top of the tree needs context and the leaves do not was wrong.
+Conditional cut MI is lower than unconditional only at the first three cuts and
+higher from cut nine onward, because once context concentrates the distribution
+the surviving tokens correlate more strongly — so sideloading should be
+expected to relieve the entry funnel and not the middle. And the profile is the
+evidence for LESSONS 8.
+
+Q12 — Sideload the context at every site instead of only at the entry. This is
+the one change that lifts the log2(c) ceiling, because Holevo binds only while
+the measurement is fixed and the context enters solely as a state; cores that
+depend on h make the measurement context-dependent and the bound inapplicable.
+Exactness survives if the context acts orthogonally on the bond, since
+A[x] R with R orthogonal leaves sum_x A[x] A[x]^T unchanged, so Z = 1 holds per
+sample with no extra contraction.
+
+The cost hides in the parameterisation, not the width. Thirty-two sideload
+dimensions per site is ample for 0.4 bits, but a general orthogonal transform
+on a 256-dimensional bond has 32640 degrees of freedom, so mapping into it
+costs about a million parameters per site and sixteen million overall — worse
+than the softmax head being undercut. Restrict the family instead: Givens
+rotations on fixed coordinate pairs, thirty-two angles from a 1024 -> 32
+projection per site, keeps the whole head near 1.6M with orthogonality exact by
+construction. A shared basis of skew generators across sites is the same trick.
+
+The prize is the entry funnel. Site 0 alone is 1.05M of the current 2.18M and
+exists only because all context must enter at bond zero; once context arrives
+everywhere, the entry can shrink. The middle stays at r=256 either way, since
+Q11 says conditioning does not reduce what the bond carries there. If
+rotations prove too weak an action, concatenating the sideload into the bond
+(288 -> 256, dimensionally legal) is strictly more expressive but costs a
+per-sample Z contraction, which is still no vocabulary sum.
 
 Q8 — How binding is the denominator/bandwidth trade? Z = ||v||^2 holds for
 every v only because the distribution is linear in v v^T, and that linearity

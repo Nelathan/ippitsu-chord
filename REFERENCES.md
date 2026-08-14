@@ -7,6 +7,17 @@
   The MPS-as-generative-model line this repo builds on: quantum-inspired
   parameterisation, DMRG-style learning, efficient direct sampling.
 
+- **LiquidAI/LFM2.5-230M-Base** —
+  <https://huggingface.co/LiquidAI/LFM2.5-230M-Base>
+  The frozen latent generator for the conditioned-head experiments: hidden size
+  1024, vocabulary 65536 = 2^16 (which is why the token chain is sixteen sites),
+  a hybrid of gated convolution and GQA blocks, and tied embeddings — so the
+  matrix the vocabulary tree is bisected from is also the output head. Never
+  trained here. Its bits/token is a contender rather than a ceiling, since it
+  never saw this corpus and the chain does. The base variant is used
+  deliberately: instruction tuning reshapes the final hidden state, and the
+  plain next-token latent is what a head should be reading.
+
 - **Aurora** (tilde-research) — <https://github.com/tilde-research/aurora-release>
   Optimiser for tall matrix parameters. Replaces `polar(G)`, whose left-singular
   row norms are non-uniform, with an approximate projection onto the intersection

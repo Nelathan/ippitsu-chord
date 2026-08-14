@@ -106,11 +106,13 @@ How this was learned the long way: LESSONS 6.
 No chain yet beats a lookup table. On a frequency-weighted corpus, 85% of
 held-out mass is words already seen in training, and a word-frequency table
 with a bigram escape sits at 14.29 bits. The corpus's prefix–suffix mutual
-information peaks at ~5 bits per cut — inside even r=8's representational
-bound — so the failure is not capacity: gradient training allocates a
-sufficient budget badly. At 13.5k word types a table is cheap anyway; the
-design's target regime is 150k+ vocabularies, where softmax heads sicken and
-per-position V = 256 does not.
+information peaks at ~5 bits per cut, which is inside even r=8's Born bound —
+but read that with LESSONS 8 in hand, because MI lower-bounds required rank
+and does not predict it, and here it under-predicts by two orders of
+magnitude on a related task. The corpus holds 102,891 word types (not the
+13.5k this file once claimed, which came from the retired German list), so a
+table is not as cheap as it looked; the design's target regime is 150k+
+vocabularies, where softmax heads sicken and per-position V = 256 does not.
 
 Depth was an optimiser cost, not a model cost — at matched parameters it
 inverts into a win. The full granularity ladder at the matched ~150k budget,
@@ -134,14 +136,48 @@ a quarter delivered is a working channel and not yet a good one. These runs
 are on a language-balanced sample and are not comparable to the table above,
 where the corpus is 86% English and language is nearly uninformative.
 
-Nothing in that experiment required generalisation, and the result must not be
-read as though it did. Eight one-hot contexts, each seen thousands of times in
-training, means the chain never met a context it had not already memorised —
-read uncharitably it is eight models sharing cores and differing only in which
-of eight boundary vectors is used. Whether the entry bond degrades gracefully
-across a continuous context space, which is the only thing that matters for a
-latent, is untested. It is the cheapest of the open questions to answer and
-the most likely to kill the design.
+Nothing in that experiment required generalisation. Eight one-hot contexts,
+each seen thousands of times in training, means the chain never met a context
+it had not already memorised — read uncharitably it is eight models sharing
+cores and differing only in which of eight boundary vectors is used. That
+question has since been answered properly on real latents, below.
+
+The chain runs as an actual LM head, and the entry bond does generalise. With
+LiquidAI/LFM2.5-230M-Base frozen, its 1024-dimensional hidden state entering
+as the boundary vector and the chain spelling out the next token as sixteen
+bits (the vocabulary is 65536 = 2^16), held-out latents drawn from documents
+the chain never saw, and no context vector ever repeating:
+
+| head | bits/token | params |
+|---|---|---|
+| the model's own softmax | 4.83 | 67.1M |
+| token unigram table | 11.93 | — |
+| chain, unconditioned | 12.94 | 0.17M |
+| chain on the latent | 9.67 | 2.18M |
+
+So context is worth 3.3 bits here and carries the chain well past the unigram
+floor, on a context that is continuous and never seen twice. It is not
+competitive: roughly 1.5 of the ~6.4 bits the latent carries about the token
+are being extracted, and the parameter ratio is 31x rather than the hundreds
+the design is aiming at. Neither arm has converged and only one seed was run.
+
+Two of those bits came from things that cost no parameters at all. Taking the
+raw latent instead of a centred, PCA-rotated one is worth 0.55 bits: a fixed
+rotation is absorbable into the first core and so a no-op, but centring is
+affine, cannot be absorbed, and removing the dominant common direction of a
+latent before projecting it onto the sphere destroys information. And the
+vocabulary ordering is worth more than that.
+
+The ordering is a binary tree, and choosing it well buys rank. A token id's
+bit pattern is a path down a binary tree over the vocabulary — sixteen bits,
+sixteen levels, 65536 leaves — and raw BPE ids make that tree arbitrary.
+Rebuilding it by recursive eigh bisection of the model's own output embedding,
+so that sibling subtrees hold tokens the model treats alike, gives 10.71
+bits/token at r=64 where frequency-rank ordering needs r=256 to reach 10.87.
+Required bond dimension is a property of the ordering as much as of the data,
+which is also why r=8 sufficed for structured word bytes while arbitrary token
+ids wanted 256. Both orderings are bijections, so neither adds nor removes
+information; only sibling relationships change.
 
 The free denominator and the input bandwidth are the same property, traded
 against each other. A right-canonical chain read from a c-dimensional entry is
@@ -184,6 +220,16 @@ uv run python scripts/run.py context-staircase --words data/words.txt --r 16 \
 `context-ceiling` measures what the context is worth before any channel exists
 to be graded against it; `context-staircase` runs the conditioned chain and,
 with `--control`, the shuffled-context arm that attributes the gain.
+
+The chain as an actual LM head needs frozen latents first. This downloads
+LiquidAI/LFM2.5-230M-Base, harvests hidden states, builds the vocabulary tree
+and measures the per-site profiles, then trains the head against them.
+
+```bash
+uv run --group lm --group data python scripts/build_latents.py --docs 220
+uv run python scripts/run.py token-head --words data/latents.pt \
+    --entries 1,1024 --r 256 --sweeps 14 --order tree --raw-latent
+```
 
 Runs take seconds to minutes at these sizes on a laptop CPU.
 
@@ -286,6 +332,32 @@ c = 1, so the shortcut was recovered rather than replaced, and a test now
 asserts that the naive form really is wrong at c > 1. Before reusing an
 identity in a setting its derivation did not cover, re-derive it there.
 
+Lesson 8 — mutual information lower-bounds required rank and does not predict
+it. The Born bound 2 log2(r) >= MI is necessary, never sufficient. Measured on
+the frozen model's own predictive distributions, peak cut MI over the token
+tree is 1.84 bits, which would license r = 2; the chain measurably needs 256
+and is starved at 64. The gap is two orders of magnitude, because an arbitrary
+labelling makes the amplitude matrix across a cut generically full rank however
+little information crosses it. This retires the MI-shaped taper of PLAN Q6 in
+that form: the quantity that sets a taper is the Schmidt spectrum across each
+cut, not the information crossing it. The same confusion is why the first
+conditioned run at r=32 read "conditioning hurts, monotonically" — a clean,
+plausible, entirely false finding, caught only because the unconditioned chain
+sat below a token unigram table and so nothing downstream of it was readable.
+Keep a floor next to every conditioning number.
+
+Lesson 9 — reusable numerics do not belong in a script. The tree construction
+and the profile mathematics were written inside `build_latents.py`, where no
+test could reach them, and a clamped binary entropy shipped a NaN: clamping to
+1 - 1e-12 rounds to exactly 1.0 in float32, so a near-certain split evaluates
+0 * log2(0). Deep levels of a vocabulary tree are mostly near-certain splits,
+so that was the common case, not an edge case. Moved to `vocab.py` with tests
+asserting the identities such quantities must satisfy — site entropies summing
+to the joint, cut MI vanishing at both ends — either of which would have caught
+it instantly. Randomised numerics deserve the same suspicion: the first version
+of the tree used `torch.pca_lowrank`, so the ordering, and every number
+measured against it, was irreproducible between runs.
+
 ## Layout
 
 ```
@@ -293,12 +365,14 @@ src/ippitsu/ortho.py       retractions; polar, cayley, canonicality residual
 src/ippitsu/chain.py       FreeChain (explicit Z) and CanonicalChain (Z == 1)
 src/ippitsu/gauge.py       exact FreeChain -> CanonicalChain gauge transform
 src/ippitsu/sweep.py       DMRG-style sweep trainer; entry-bond conditioning
+src/ippitsu/vocab.py       vocabulary tree (eigh bisection) and per-site profiles
 src/ippitsu/data.py        word list -> symbol chains; legal bond-dim tapers
 src/ippitsu/baselines.py   n-gram floors and the word-unigram table
 src/ippitsu/optim.py       Aurora reconstruction (see REFERENCES)
 src/ippitsu/train.py       shared loop; refuses to train a non-canonical chain
 scripts/run.py             experiment driver
 scripts/build_wordlist.py  corpus construction, writes data/PROVENANCE.json
+scripts/build_latents.py   frozen-LM latents, vocabulary tree, per-site profiles
 tests/                     the checks that make results reportable
 results/measured.json      every number, with a validity flag
 ```
