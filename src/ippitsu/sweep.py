@@ -141,7 +141,8 @@ class SweepChain(torch.nn.Module):
             raise ValueError(f"chain has entry width c={self.c}; context required")
         if cb.dtype.is_floating_point:
             if cb.shape != (batch, self.c):
-                raise ValueError(f"context vectors must be {(batch, self.c)}, got {tuple(cb.shape)}")
+                raise ValueError(f"context vectors must be {(batch, self.c)}, "
+                                 f"got {tuple(cb.shape)}")
             return cb / (cb.norm(dim=1, keepdim=True) + 1e-30)
         return torch.nn.functional.one_hot(cb, self.c).float()
 
@@ -329,12 +330,12 @@ def _train_site(A, xb, vb, k, L_env, L_ls, R_env, R_ls, cores, steps, lr, bs):
     opt = torch.optim.Adam([A], lr=lr)
     for _ in range(steps):
         idx = torch.randint(0, N, (min(bs, N),))
-        l, ls_l = L_env[idx], L_ls[idx]
-        r, ls_r = R_env[idx], R_ls[idx]
+        left, ls_l = L_env[idx], L_ls[idx]
+        right, ls_r = R_env[idx], R_ls[idx]
         v = vb[idx]
         xk = xb[idx, k]
-        t = _gather_free_matmul(l, A, xk)
-        psi_local = (t * r).sum(dim=1)
+        t = _gather_free_matmul(left, A, xk)
+        psi_local = (t * right).sum(dim=1)
         log_amp = ls_l + ls_r + torch.log(psi_local.abs() + 1e-30)
         H = torch.einsum("xij,xkj->ik", A, A)
         E0 = _left_partition(cores, k, H)

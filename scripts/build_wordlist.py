@@ -100,7 +100,8 @@ def load_rows():
 
 def main():
     if not PARQUET.exists():
-        sys.exit(f"missing {PARQUET} -- download it first (see scripts/build_wordlist.py docstring)")
+        sys.exit(f"missing {PARQUET} -- download it first "
+                 "(see scripts/build_wordlist.py docstring)")
 
     rows, dropped_lang, kept_lang = load_rows()
     print(f"{len(rows)} documents after category + language filtering")
@@ -148,7 +149,8 @@ def main():
         "n_distinct_words": len(set(words)),
         "build_script": "scripts/build_wordlist.py",
     }
-    OUT_PROVENANCE.write_text(json.dumps(provenance, indent=2, ensure_ascii=False), encoding="utf-8")
+    OUT_PROVENANCE.write_text(json.dumps(provenance, indent=2, ensure_ascii=False),
+                              encoding="utf-8")
     print(f"wrote {OUT_WORDS} ({len(words)} lines) and {OUT_PROVENANCE}")
 
 

@@ -12,9 +12,14 @@ import math
 import torch
 
 from ippitsu.gauge import _sym_sqrt
-from ippitsu.sweep import (SweepChain, _build_left_stack, _build_right_stack,
-                            _left_partition, _shift_left, _shift_right,
-                            sweep_train)
+from ippitsu.sweep import (
+    SweepChain,
+    _build_right_stack,
+    _left_partition,
+    _shift_left,
+    _shift_right,
+    sweep_train,
+)
 
 
 def _psi(model, xb):
