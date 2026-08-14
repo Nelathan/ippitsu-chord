@@ -53,17 +53,33 @@ def _bisect_tree(emb, small=32):
     Returns the leaf order: `order[k]` is the token id at position k, so its
     rank in this ordering is the path to it. Tied embeddings mean this matrix
     is also the output head, i.e. precisely the geometry the softmax reads.
+
+    The top component comes from `eigh` on the symmetric Gram, not from
+    `torch.pca_lowrank`: the latter is randomised, which would make the whole
+    ordering -- and therefore every bits/token number measured against it --
+    irreproducible across runs. Whichever of the covariance (d x d) or the
+    Gram (n x n) is smaller is the one formed, both exact. Eigenvector signs
+    are arbitrary out of `eigh` and a flip would mirror the split, so the sign
+    is pinned by the largest-magnitude component.
     """
+    def top_direction(X):
+        if X.shape[0] >= X.shape[1]:
+            C = (X.t() @ X).double()
+            w = torch.linalg.eigh(C)[1][:, -1]
+        else:
+            G = (X @ X.t()).double()
+            u = torch.linalg.eigh(G)[1][:, -1]
+            w = X.t().double() @ u
+        w = w / w.norm()
+        return (w * torch.sign(w[w.abs().argmax()])).float()
+
     def rec(idx):
-        if idx.numel() <= small:
-            X = emb[idx] - emb[idx].mean(0, keepdim=True)
-            if idx.numel() <= 2:
-                return idx
-            _, _, V = torch.pca_lowrank(X, q=1, niter=4)
-            return idx[torch.argsort(X @ V[:, 0])]
         X = emb[idx] - emb[idx].mean(0, keepdim=True)
-        _, _, V = torch.pca_lowrank(X, q=1, niter=4)
-        order = torch.argsort(X @ V[:, 0])
+        if idx.numel() <= 2:
+            return idx
+        order = torch.argsort(X @ top_direction(X))
+        if idx.numel() <= small:
+            return idx[order]
         half = idx.numel() // 2
         return torch.cat([rec(idx[order[:half]]), rec(idx[order[half:]])])
 
