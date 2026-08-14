@@ -41,6 +41,20 @@ MODEL = "LiquidAI/LFM2.5-230M-Base"
 OUT = HERE / ".." / "data" / "latents.pt"
 
 
+def bytes_per_token(tok, Y, D, mask):
+    """Mean utf-8 bytes per target token, decoding each document's target
+    stream whole. Per-token string lengths would miscount under byte-fallback
+    BPE; decoded text re-encoded as utf-8 is the byte count that bits/byte is
+    a rate over. The first token of each document is not a target and is not
+    counted, on either side of the ratio."""
+    total_bytes = total_tokens = 0
+    for doc in D[mask].unique().tolist():
+        ids = Y[mask & (D == doc)]
+        total_bytes += len(tok.decode(ids.tolist()).encode("utf-8"))
+        total_tokens += ids.numel()
+    return total_bytes / total_tokens
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--model", default=MODEL)
@@ -133,6 +147,10 @@ def main():
           f"(from {a.test_docs} unseen documents)")
     print(f"frozen LM own head: train {B[~is_test].mean():.3f} / "
           f"test {B[is_test].mean():.3f} bits per token")
+    bpt_test = bytes_per_token(tok, Y, D, is_test)
+    bpt_train = bytes_per_token(tok, Y, D, ~is_test)
+    print(f"bytes per token: train {bpt_train:.4f} / test {bpt_test:.4f} "
+          f"(divide bits/token by this for bits/byte)")
 
     torch.save({"latents": H, "targets": Y, "lm_bits": B, "doc": D,
                 "is_test": is_test, "model": a.model, "hidden_size": d,
@@ -143,6 +161,8 @@ def main():
             "n_test_positions": int(is_test.sum()), "max_tokens": a.max_tokens,
             "lm_test_bits_per_token": float(B[is_test].mean()),
             "lm_train_bits_per_token": float(B[~is_test].mean()),
+            "bytes_per_token_test": round(bpt_test, 4),
+            "bytes_per_token_train": round(bpt_train, 4),
             "softmax_head_params": d * V, "seed": a.seed,
             "profile_positions": int(npos),
             "cond_entropy_per_site": [round(float(v), 4) for v in condH],

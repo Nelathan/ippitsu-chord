@@ -54,7 +54,9 @@ bits/word exposed the central bug. Prefer experiments that can fail loudly.
 
 ## Conventions
 
-Bits per word, base 2, held out. Never report nats.
+Bits per word, base 2, held out; bits per token on the token-head experiments.
+Never report nats. Bits per byte is the cross-tokenisation currency: divide by
+the measured bytes-per-token in `data/LATENTS.json`, never by an assumed one.
 
 `r` is bond dimension, `V` alphabet, `L` chain length. A "lock" is one position
 of the chain, i.e. its `(V, d_in, d_out)` core.

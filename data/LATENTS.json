@@ -8,6 +8,8 @@
   "max_tokens": 256,
   "lm_test_bits_per_token": 4.834257125854492,
   "lm_train_bits_per_token": 4.738150119781494,
+  "bytes_per_token_test": 4.2487,
+  "bytes_per_token_train": 4.2646,
   "softmax_head_params": 67108864,
   "seed": 0,
   "profile_positions": 10197,

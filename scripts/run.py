@@ -345,14 +345,26 @@ def token_head(args):
                 g = torch.Generator().manual_seed(args.seed + 1)
                 ctr = ctr[torch.randperm(ctr.shape[0], generator=g)]
                 cte = cte[torch.randperm(cte.shape[0], generator=g)]
-        tag = f"c={c}" + (" (shuffled latents)" if shuffled else "")
+            if args.magnitude:
+                # The boundary vector is unit-normalised, which discards
+                # ||h||. Appending ||h|| itself would cancel in the
+                # normalisation ([h, ||h||] normalises to [h-hat, 1]/sqrt(2)
+                # for every h); appending a constant does not -- the last
+                # coordinate becomes beta / sqrt(||h||^2 + beta^2), a monotone
+                # encoding of the norm. beta is the mean train norm, so the
+                # coordinate is well-scaled and computed from train only.
+                beta = ctr.norm(dim=1).mean()
+                ctr = torch.cat([ctr, beta.expand(ctr.shape[0], 1)], dim=1)
+                cte = torch.cat([cte, beta.expand(cte.shape[0], 1)], dim=1)
+        entry = c if ctr is None else ctr.shape[1]
+        tag = f"c={entry}" + (" (shuffled latents)" if shuffled else "")
         print(f"[chain {tag} r={args.r} order={args.order}]")
         torch.manual_seed(args.seed)
-        m = SweepChain(L, 2, args.r, entry=c)
+        m = SweepChain(L, 2, args.r, entry=entry)
         res = sweep_train(m, Xtr, Xte, args.sweeps, lr=args.lr,
                           steps_per_site=args.steps_per_site, ctr=ctr, cte=cte)
-        out.append({"entry": c, "shuffled_latents": shuffled,
-                    "order": args.order,
+        out.append({"entry": entry, "shuffled_latents": shuffled,
+                    "order": args.order, "magnitude": args.magnitude,
                     "bits_per_token": res["test_bits"],
                     "lm_head_bits_per_token": round(lm_test, 3),
                     "chain_params": res["params"], "softmax_head_params": d * V,
@@ -400,6 +412,10 @@ if __name__ == "__main__":
     p.add_argument("--steps-per-site", type=int, default=15)
     p.add_argument("--raw-latent", action="store_true",
                    help="token-head only: no centring, no PCA; just normalise")
+    p.add_argument("--magnitude", action="store_true",
+                   help="token-head only: append a constant coordinate before "
+                        "normalising, so the boundary vector encodes ||h|| "
+                        "instead of discarding it")
     p.add_argument("--order", default="raw", choices=["raw", "freq", "tree"],
                    help="token-head only: vocabulary ordering, i.e. which binary "
                         "tree the chain walks (raw BPE, frequency rank, or the "

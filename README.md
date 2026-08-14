@@ -148,13 +148,17 @@ as the boundary vector and the chain spelling out the next token as sixteen
 bits (the vocabulary is 65536 = 2^16), held-out latents drawn from documents
 the chain never saw, and no context vector ever repeating:
 
-| head | bits/token | params |
-|---|---|---|
-| the model's own softmax | 4.83 | 67.1M |
-| token unigram table | 11.93 | — |
-| chain, unconditioned, frequency order | 12.94 | 0.17M |
-| chain, unconditioned, tree order | 12.50 | 0.17M |
-| chain on the latent, tree order | 9.67 | 2.18M |
+| head | bits/token | bits/byte | params |
+|---|---|---|---|
+| the model's own softmax | 4.83 | 1.14 | 67.1M |
+| token unigram table | 11.93 | 2.81 | — |
+| chain, unconditioned, frequency order | 12.94 | 3.05 | 0.17M |
+| chain, unconditioned, tree order | 12.50 | 2.94 | 0.17M |
+| chain on the latent, tree order | 9.67 | 2.27 | 2.18M |
+
+Bits/byte is bits/token divided by the measured 4.2487 utf-8 bytes per
+held-out target token (`data/LATENTS.json`); it is the tokeniser-independent
+currency, and the one a future byte-chunk head will be compared in.
 
 The matched control settles attribution: the tree ordering helps the prior by
 about 0.45 bits on its own (best 12.36 before overfitting sets in at sweep 5),
