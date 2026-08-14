@@ -195,6 +195,15 @@ which is also why r=8 sufficed for structured word bytes while arbitrary token
 ids wanted 256. Both orderings are bijections, so neither adds nor removes
 information; only sibling relationships change.
 
+Note what that lever rests on, because it bounds how far the result travels.
+The tree is bisected from a frozen model's own output embedding, so it exists
+only when adapting a head to a model that has already been trained. A fresh
+pretrain has no such matrix to read, and the 1.2 bits bought here would have to
+be bought some other way — by learning the ordering against the loss, which is
+the version that transfers and is not yet measured. The same caution applies to
+every static statistic used here: measured on a frozen model, they are
+diagnostics, and only the learned forms are architecture.
+
 The free denominator and the input bandwidth are the same property, traded
 against each other. A right-canonical chain read from a c-dimensional entry is
 a POVM on that space — the string sum of psi psi^T is the identity, checked to

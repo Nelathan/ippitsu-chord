@@ -174,9 +174,16 @@ the model's own output embedding, the chain reaches 10.708 bits/token at r=64
 where frequency-rank ordering needs r=256 for 10.870, and 9.665 against 10.870
 at matched r. Required bond dimension is therefore a property of the ordering
 as much as of the data — which is also why r=8 sufficed for structured word
-bytes and 256 was wanted for arbitrary ids. Open: whether a tree learned
-against the loss beats one derived from the embedding, and how far the rank
-falls if it does. Cheap, since ordering is measurable on a frozen model.
+bytes and 256 was wanted for arbitrary ids.
+
+What stays open is the part that transfers. The tree is read off a frozen
+model's output embedding, so it is an adaptation lever and not an architectural
+one: a fresh pretrain has no embedding to bisect, and the 1.2 bits would have
+to come from an ordering learned against the loss instead. That is now the
+priority rather than a refinement, and it generalises — the tree, the MI
+profiles, and the per-site demands are all statistics of a trained model, so
+they diagnose the design without being available to it at pretrain time.
+Prefer the learned form of each wherever one exists.
 
 Q11 — measured: the per-site profiles, from the frozen model's own predictive
 distributions, before any chain exists. Context demand I(h; x_k | x_<k) is flat
@@ -189,10 +196,19 @@ the surviving tokens correlate more strongly — so sideloading should be
 expected to relieve the entry funnel and not the middle. And the profile is the
 evidence for LESSONS 8.
 
-Q12 — Sideload the context at every site instead of only at the entry. This is
-the one change that lifts the log2(c) ceiling, because Holevo binds only while
-the measurement is fixed and the context enters solely as a state; cores that
-depend on h make the measurement context-dependent and the bound inapplicable.
+Q12 — Sideload the context at every site instead of only at the entry.
+Deprioritised, and the reason is worth keeping. It was conceived to lift the
+log2(c) ceiling — Holevo binds only while the measurement is fixed, and cores
+depending on h make the measurement context-dependent — but the ceiling is
+log2(1024) = 10 bits against a latent carrying 6.44, so the entry is not the
+binding constraint and no ceiling is being hit. What remains of the case is
+narrower: the entry has the bandwidth and the chain does not use it, and
+per-site access might be an easier optimisation problem than forcing everything
+through bond zero. That is a claim about the trainer, and the trainer is
+testable far more cheaply (see the scheduling lead). Its other motivation was
+cutting the 1.05M entry taper, which is a parameter argument rather than an
+information one. Build it only if the cheaper tests point here.
+
 Exactness survives if the context acts orthogonally on the bond, since
 A[x] R with R orthogonal leaves sum_x A[x] A[x]^T unchanged, so Z = 1 holds per
 sample with no extra contraction.
@@ -227,6 +243,29 @@ approaches its log2(c) capacity or stalls well under it as the one measurement
 so far did.
 
 ## Leads not yet touched
+
+Schedule the sweep by parameter mass, not by site. Every site currently gets
+the same steps per visit, so site 0 — half the parameters of the whole head
+and the only place context enters — is optimised at the same rate as a
+sixteen-parameter leaf, and is reached only twice per sweep. Allocating steps
+in proportion to a site's parameter count is a small change to sweep_train and
+the cheapest available test of whether the residual gap is the trainer rather
+than the model. It is also the cheap substitute for Q12's real motivation: if
+site 0 simply needs more attention, no sideload is required to give it.
+
+A flat rank profile may be the right answer, not a placeholder. Q11 found
+context demand flat across all sixteen levels, the taper is a correctness
+constraint at the ends only, and uniform r has never actually been beaten by a
+shaped one here — the MI-shaped attempt failed on its own terms. Worth stating
+as a position rather than leaving as an untested default, and worth revisiting
+only through two-site sweeps that discover rank from the loss.
+
+Spelling bytes rather than token ids. Still open and still attractive — it is
+the tokeniser-free form of the whole design, and bits/byte is already the
+reporting currency for it. It needs fresh design rather than a flag: chunking
+that is not tied to a tokenizer's boundaries, and care with invalid mass, since
+spelling the bytes of a token is a different distribution from spelling free
+text and only the second is what a real head emits.
 
 Learned bond dimension. Two-site sweeps optimise the merged tensor of two
 adjacent cores and split it back by SVD truncation, so a bond grows exactly

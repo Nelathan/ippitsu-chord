@@ -505,7 +505,7 @@
    "sweeps": 14,
    "secs": 109,
    "valid": true,
-   "note": "null result. Appending a constant coordinate before normalising encodes ||h|| as beta/sqrt(||h||^2+beta^2) (appending ||h|| itself would cancel in the normalisation). 9.694 vs the 9.665 baseline is inside the ~0.12-bit seed noise: the latent's direction carries what the chain can use and its magnitude adds nothing measurable here. Closes the cheapest Q9 conjecture."
+   "note": "null result, and expected in hindsight. Appending a constant coordinate before normalising encodes ||h|| as beta/sqrt(||h||^2+beta^2) (appending ||h|| itself would cancel in the normalisation). 9.694 vs the 9.665 baseline is inside the ~0.12-bit seed noise. The reason is the source model: the latent was trained against a softmax over tied embeddings, i.e. cosine similarity to head prototypes, so identity lives in its direction and the norm carries confidence the head never had to read. Closes the cheapest Q9 conjecture."
   },
   {
    "model": "chain, conditioned on frozen LM latent",
