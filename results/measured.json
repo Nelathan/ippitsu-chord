@@ -480,6 +480,21 @@
    "note": "the matched control for the tree-ordered conditioned arm, run 2026-08-14 after noticing every unconditioned number was frequency-ordered. The tree is worth ~0.45 bits to the prior; the honest conditioning gain at matched ordering is 2.7-2.8 bits (best-vs-final to final-vs-final), not the 3.28 the cross-ordering comparison implied. Still never reaches the unigram floor."
   },
   {
+   "model": "chain, conditioned on RAW frozen LM latent, run to convergence",
+   "order": "embedding B-tree",
+   "entry": 1024,
+   "r": 256,
+   "bits_per_token": 9.47,
+   "best_bits": 9.454,
+   "best_sweep": 36,
+   "params": 2184532,
+   "residual": "1.1e-06",
+   "sweeps": 40,
+   "secs": 281,
+   "valid": true,
+   "note": "the 14-sweep number for this exact configuration is 9.665; the remaining 26 sweeps buy 0.21 bits and the curve is flat from sweep 23. So the gap to the softmax head (4.834) is structural rather than an unconverged-training artifact, which is what Q9 needed established before spending anything on machinery. Consequence for the rank sweep in q10: every point there is a 14-sweep point and therefore understated -- converged r=256 sits below unconverged r=512. The points stay comparable to each other at matched budget, but that curve is not a converged frontier."
+  },
+  {
    "model": "chain, conditioned on RAW latent + magnitude coordinate",
    "order": "embedding B-tree",
    "entry": 1025,

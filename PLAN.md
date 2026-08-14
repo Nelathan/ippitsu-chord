@@ -18,7 +18,7 @@ prior, and it is where the design either works or doesn't. It now works in
 sign: a real frozen latent reaches the chain through the entry bond and
 generalises across contexts never seen (Q7), spelling out a whole token from
 one vector with the partition function identically one. It does not yet work
-in magnitude — about 40% of the available context bits are extracted,
+in magnitude — about 45% of the available context bits are extracted,
 and the head is thirty-one times smaller than the softmax it is measured
 against rather than the hundreds the design is aiming at (Q9).
 
@@ -148,20 +148,24 @@ a token unigram table, so nothing downstream of it was readable. Keep a floor
 next to every conditioning number.
 
 Q9 — How far can the chain head actually go against a softmax? Open, and the
-gap is large. On frozen latents with the raw hidden state and the embedding
-tree, the chain reaches 9.665 bits/token where the model's own head reaches
-4.834. The matched control — the unconditioned chain under the same tree
-ordering — sits at 12.50 (best 12.36), so the ordering is worth ~0.45 bits to
-the prior and the context is worth 2.7–2.8, about 40% of the 6.44 bits the
-latent carries about the next token, at 2.18M parameters against 67.1M. Only
-one seed was run. Two free improvements landed — the raw latent rather than a
-centred one is worth 0.549 bits, the embedding tree rather than frequency rank
-1.2 — and the third was a null: restoring the latent's magnitude as an extra
-constant coordinate (encoding ||h|| as beta/sqrt(||h||^2+beta^2), since
-appending ||h|| itself cancels in the normalisation) lands at 9.694, inside
-seed noise of the baseline. The direction carries what the chain can use.
-What remains of the shortfall is capacity, the sweep trainer reaching site 0
-only twice per sweep, or convergence.
+gap is large and now known to be structural. Run to convergence on frozen
+latents with the raw hidden state and the embedding tree, the chain reaches
+9.454 bits/token where the model's own head reaches 4.834. The matched control
+— the unconditioned chain under the same tree ordering — sits at 12.50 (best
+12.36), so the ordering is worth ~0.45 bits to the prior and the context ~2.9
+to 3.0, about 45% of the 6.44 bits the latent carries about the next token, at
+2.18M parameters against 67.1M. Only one seed was run.
+
+The cheap levers are exhausted, which is the useful part. The raw latent over
+a centred one was worth 0.549 bits and the embedding tree over frequency rank
+1.2, but restoring the latent's magnitude as an extra constant coordinate
+(encoding ||h|| as beta/sqrt(||h||^2+beta^2), since appending ||h|| itself
+cancels in the normalisation) lands inside seed noise, and forty sweeps
+against fourteen buys 0.21 with the curve flat from sweep 23. Nothing free
+remains. What is left is capacity, the sweep trainer reaching site 0 only
+twice per sweep, and the entry bandwidth of Q8/Q12 — and the first of those is
+now the least likely, since the converged r=256 arm sits below the r=512 point
+measured beside it at the shorter budget.
 
 Q10 — answered: the vocabulary ordering is a binary tree, and choosing it well
 buys rank. A token id's bits are a path down a tree over the vocabulary, and

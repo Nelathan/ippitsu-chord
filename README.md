@@ -154,7 +154,7 @@ the chain never saw, and no context vector ever repeating:
 | token unigram table | 11.93 | 2.81 | — |
 | chain, unconditioned, frequency order | 12.94 | 3.05 | 0.17M |
 | chain, unconditioned, tree order | 12.50 | 2.94 | 0.17M |
-| chain on the latent, tree order | 9.67 | 2.27 | 2.18M |
+| chain on the latent, tree order | 9.45 | 2.22 | 2.18M |
 
 Bits/byte is bits/token divided by the measured 4.2487 utf-8 bytes per
 held-out target token (`data/LATENTS.json`); it is the tokeniser-independent
@@ -162,13 +162,17 @@ currency, and the one a future byte-chunk head will be compared in.
 
 The matched control settles attribution: the tree ordering helps the prior by
 about 0.45 bits on its own (best 12.36 before overfitting sets in at sweep 5),
-and the remaining 2.7–2.8 bits are the context. That carries the chain well
+and the remaining 2.9 to 3.0 bits are the context. That carries the chain well
 past the unigram floor — which the unconditioned chain never reaches under
 either ordering — on a context that is continuous and never seen twice. It is
-not yet competitive: about 40% of the ~6.4 bits the latent carries about the
+not yet competitive: about 45% of the ~6.4 bits the latent carries about the
 token are being extracted, and the parameter ratio is 31x rather than the
-hundreds the design is aiming at. Neither conditioned arm has converged and
-only one seed was run.
+hundreds the design is aiming at. Only one seed was run.
+
+The conditioned arm is now converged, and that matters more than the 0.21 bits
+it moved. Forty sweeps against fourteen takes 9.67 to 9.45 and the curve is
+flat from sweep 23, so the 4.6 bits still separating this head from the model's
+own softmax are structural and not a training budget waiting to be spent.
 
 Two of those bits came from things that cost no parameters at all. Taking the
 raw latent instead of a centred, PCA-rotated one is worth 0.55 bits: a fixed
@@ -348,9 +352,12 @@ Lesson 8 — mutual information lower-bounds required rank and does not predict
 it. The Born bound 2 log2(r) >= MI is necessary, never sufficient. Measured on
 the frozen model's own predictive distributions, peak cut MI over the token
 tree is 1.84 bits, which would license r = 2; the measured rank sweep under
-that same tree runs 11.58 bits at r=32, 10.71 at 64, 10.08 at 128, 9.67 at 256
-and 9.50 at 512, so the knee is near 256 and even r=32 — sixteen times what MI
-licenses — is 1.9 bits short of it. The gap is two orders of magnitude, because
+that same tree, at a matched fourteen-sweep budget, runs 11.58 bits at r=32,
+10.71 at 64, 10.08 at 128, 9.67 at 256 and 9.50 at 512, so the knee is near 256
+and even r=32 — sixteen times what MI licenses — is 1.9 bits short of it. Read
+that as a matched-budget curve and not a converged frontier: r=256 run to
+convergence reaches 9.45, below the r=512 point beside it. The gap between MI
+and rank is two orders of magnitude regardless, because
 an arbitrary labelling makes the amplitude matrix across a cut generically full
 rank however little information crosses it. This retires the MI-shaped taper of PLAN Q6 in
 that form: the quantity that sets a taper is the Schmidt spectrum across each
