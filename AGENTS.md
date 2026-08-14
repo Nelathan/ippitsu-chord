@@ -34,9 +34,13 @@ POVM identity at the entry bond, the gauge-equivalence tests, and the entropy
 identities in `test_vocab.py` are the only checks that cannot be fooled.
 
 Mutual information lower-bounds required bond dimension and does not predict
-it. Measured peak cut MI over the token tree is 1.84 bits, which would license
-`r = 2`, where the chain needs 256. Never cut a taper from an MI profile; the
-quantity that sets rank is the Schmidt spectrum across the cut (LESSONS 8).
+it; the gap runs to orders of magnitude. Rank is set by the Schmidt spectrum
+across a cut, not by the information crossing it. Do not cut a taper from an
+MI profile.
+
+Required rank is a property of the symbol ordering as much as of the data. An
+arbitrary labelling is generically full rank whatever its MI. Fix the ordering
+before concluding anything about capacity.
 
 A conditioned result needs its control. A wider entry bond is extra parameters
 as well as a channel, so report the shuffled-context arm at matched parameters
@@ -65,22 +69,20 @@ History lives in LESSONS and in `results/measured.json` under validity flags,
 never in the narrative. README and PLAN state only the current understanding;
 a retracted reading becomes a lesson, not a strikethrough.
 
-Before every commit, read README and PLAN and bring them to the state the
-commit leaves the project in. A measurement recorded only in
-`results/measured.json` and a commit message is undocumented: check that the
-open question it answers is marked answered, that any claim it refutes is gone
-rather than merely contradicted later in the file, that new modules and
-experiments appear in Layout and Quickstart, and that a number now superseded
-is not still presented as current. This is not a tidying step at the end of a
-session; a stale README is how a retracted reading gets believed twice.
+Update README and PLAN in the same commit as the result. Mark answered
+questions answered, delete refuted claims rather than contradicting them
+elsewhere, list new modules and experiments, replace superseded numbers. A
+result recorded only in `results/measured.json` is undocumented.
 
-Reusable numerics belong in `src/ippitsu/` with tests, never inside a script.
-Anything a test cannot reach is not checked, and the identities such code must
-satisfy — entropies summing to a joint, a partition function equal to one, a
-mutual information vanishing at a trivial cut — are exactly the assertions that
-catch its bugs. Edit files with real edits; patching them through throwaway
-shell one-liners produces changes nobody can review and leaves lint behind.
-Run `uv run ruff check src tests scripts` alongside the tests.
+Reusable numerics live in `src/ippitsu/` with tests, never in a script. Test
+them against the identities they must satisfy, not against remembered outputs.
+
+Prefer exact and deterministic decompositions; `eigh` over SVD where both
+apply. A randomised routine makes every number measured against it
+irreproducible.
+
+Edit files directly rather than through throwaway shell rewrites. Run
+`uv run ruff check src tests scripts` with the tests.
 
 AGENTS, PLAN, and README are written in prose. No ordered lists, no bold slogan
 headers on list items; markdown stays at headings, tables for data, and code

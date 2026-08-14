@@ -335,10 +335,12 @@ identity in a setting its derivation did not cover, re-derive it there.
 Lesson 8 — mutual information lower-bounds required rank and does not predict
 it. The Born bound 2 log2(r) >= MI is necessary, never sufficient. Measured on
 the frozen model's own predictive distributions, peak cut MI over the token
-tree is 1.84 bits, which would license r = 2; the chain measurably needs 256
-and is starved at 64. The gap is two orders of magnitude, because an arbitrary
-labelling makes the amplitude matrix across a cut generically full rank however
-little information crosses it. This retires the MI-shaped taper of PLAN Q6 in
+tree is 1.84 bits, which would license r = 2; the measured rank sweep under
+that same tree runs 11.58 bits at r=32, 10.71 at 64, 10.08 at 128, 9.67 at 256
+and 9.50 at 512, so the knee is near 256 and even r=32 — sixteen times what MI
+licenses — is 1.9 bits short of it. The gap is two orders of magnitude, because
+an arbitrary labelling makes the amplitude matrix across a cut generically full
+rank however little information crosses it. This retires the MI-shaped taper of PLAN Q6 in
 that form: the quantity that sets a taper is the Schmidt spectrum across each
 cut, not the information crossing it. The same confusion is why the first
 conditioned run at r=32 read "conditioning hurts, monotonically" — a clean,
