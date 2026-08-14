@@ -38,5 +38,48 @@
   "effective_rank_byte_r8": {
     "convergent_NS_20ep": [4.19, 4.18, 4.17, 3.47, 4.16, 4.82, 5.09, 4.04, 2.54],
     "note": "participation ratio of state singular values per position, out of r=8"
-  }
+  },
+
+  "_setup_mixed_corpus": "Everything below is measured on the replacement corpus (data/words.txt: frequency-weighted Germanic+Romance mix from UncheatableEval-2026-07, see data/PROVENANCE.json), 60k train / 10k held-out occurrences, seed 0, multi-threaded CPU. NOT comparable to any entry above: the old list was deduplicated word types, this one keeps natural word frequency, which changes what bits/word measures.",
+  "baselines_mixed_corpus": [
+    {"model": "byte unigram",  "bits": 29.64, "valid": true},
+    {"model": "byte bigram",   "bits": 19.30, "valid": true},
+    {"model": "byte trigram",  "bits": 16.99, "valid": true},
+    {"model": "byte 4-gram",   "bits": 16.36, "valid": true},
+    {"model": "word-unigram table", "bits": 14.29, "valid": true,
+     "note": "train-set word-frequency lookup, escape 0.01 to byte bigram for the unseen 15%. On a frequency-weighted corpus THIS is the floor that matters; the byte n-grams are not. No chain below beats it yet."}
+  ],
+  "rank_mixed_corpus": [
+    {"r": 4,  "model": "canonical", "final_bits": 19.72, "best_bits": 19.15, "best_epoch": 11, "residual": "1.0e-6", "params": 37892,   "valid": true},
+    {"r": 4,  "model": "free",      "final_bits": 19.48, "best_bits": 18.88, "best_epoch": 8,  "params": 40968,   "valid": true},
+    {"r": 8,  "model": "canonical", "final_bits": 18.39, "best_bits": 17.93, "best_epoch": 15, "residual": "1.2e-6", "params": 149512,  "valid": true},
+    {"r": 8,  "model": "free",      "final_bits": 17.79, "best_bits": 17.56, "best_epoch": 9,  "params": 163856,  "valid": true},
+    {"r": 16, "model": "canonical", "final_bits": 16.78, "best_bits": 16.78, "best_epoch": 21, "residual": "2.9e-6", "params": 593936,  "valid": true},
+    {"r": 16, "model": "free",      "final_bits": 16.57, "best_bits": 16.47, "best_epoch": 13, "params": 655392,  "valid": true},
+    {"r": 32, "model": "canonical", "final_bits": 16.13, "best_bits": 16.13, "best_epoch": 22, "residual": "3.5e-6", "params": 2367520, "valid": true},
+    {"r": 32, "model": "free",      "final_bits": 15.47, "best_bits": 15.47, "best_epoch": 18, "params": 2621504, "valid": true},
+    {"_note": "25 epochs each, matched, Adam + cosine schedule. Small-r runs overfit within budget (test bits rise after best_epoch), so best_bits is the fair comparison point. The canonical-vs-free gap here (~0.3 bits at r<=16, 0.66 at r=32) measures RETRACTION-SGD, not canonical form -- see gauge_mixed_corpus."}
+  ],
+  "depth_mixed_corpus": [
+    {"alphabet": 2, "depth": 80, "r": 8,  "optimiser": "adam_e2e", "bits": 19.30, "params": 10256,  "epochs": 15, "valid": true},
+    {"alphabet": 2, "depth": 80, "r": 8,  "optimiser": "sweep",    "bits": 19.66, "params": 9640,   "sweeps": 15, "residual": "2.4e-7", "valid": true,
+     "note": "r=8 sits at the Born-bound floor of the measured peak cut MI (5.84 bits at cut 21), so this point is rank-starved by design"},
+    {"alphabet": 2, "depth": 80, "r": 32, "optimiser": "adam_e2e", "bits": 18.82, "params": 163904, "epochs": 15, "valid": true},
+    {"alphabet": 2, "depth": 80, "r": 32, "optimiser": "sweep",    "bits": 16.80, "params": 146088, "sweeps": 15, "residual": "3.6e-7", "valid": true,
+     "note": "still descending at budget (16.95 -> 16.80 over last 5 sweeps)"},
+    {"alphabet": 4,  "depth": 40, "r": 32, "optimiser": "adam_e2e", "bits": 17.62, "params": 148544, "epochs": 15, "valid": true},
+    {"alphabet": 4,  "depth": 40, "r": 32, "optimiser": "sweep",    "bits": 16.67, "params": 143904, "sweeps": 15, "residual": "6.0e-7", "valid": true,
+     "note": "best at the matched ~150k budget; still descending"},
+    {"alphabet": 16, "depth": 20, "r": 16, "optimiser": "adam_e2e", "bits": 17.11, "params": 76832,  "epochs": 15, "valid": true},
+    {"alphabet": 16, "depth": 20, "r": 16, "optimiser": "sweep",    "bits": 17.49, "params": 74240,  "sweeps": 15, "residual": "6.0e-7", "valid": true},
+    {"alphabet": 16, "depth": 20, "r": 32, "optimiser": "adam_e2e", "bits": 16.44, "params": 296992, "epochs": 15, "valid": true},
+    {"alphabet": 16, "depth": 20, "r": 32, "optimiser": "sweep",    "bits": 16.27, "params": 279040, "sweeps": 15, "residual": "1.2e-6", "valid": true,
+     "note": "beats byte r=16 (16.47) at half its parameters"},
+    {"_note": "The depth verdict at matched ~150k parameters (byte r=8 = 17.56): under sweep training the frontier is dibit 16.67 < binary 16.80 < byte 17.56 -- finer granularity is more parameter-efficient, mild peak at dibit, ordering between dibit and binary not settled (both still descending at 15 sweeps). The E2E-Adam-vs-sweep gap is a clean function of depth: 2.0 bits at L=80, 0.95 at L=40, ~0 at L=20 and L=10. The old 'depth costs more than width' reading was an optimiser artifact compounded by HMM (nonnegative) cores in the old-era r=8/16 binary entries; local updates are what depth needed."}
+  ],
+  "gauge_mixed_corpus": [
+    {"r": 8,  "epochs": 12, "free_bits": 18.1965, "canonicalized_bits": 18.1965, "residual": "2.8e-6", "valid": true},
+    {"r": 32, "epochs": 20, "free_bits": 15.5758, "canonicalized_bits": 15.5758, "residual": "6.5e-6", "valid": true},
+    {"_note": "gauge.py: exact right-canonicalization of a trained FreeChain (eigh symmetric square roots, no retraining). Bits identical to ~1e-5, Z = 1 by residual. This retracts the reading that canonical form 'costs' bits: the entire measured canonical-vs-free gap, here and in canonical_byte_r8 above, was the difficulty of TRAINING on the Stiefel manifold with retraction-SGD, not a representational cost. PLAN Q1 is closed by this."}
+  ]
 }

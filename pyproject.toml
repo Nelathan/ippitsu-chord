@@ -13,6 +13,10 @@ dev = [
     "pytest>=8.0",
     "ruff>=0.9",
 ]
+data = [
+    "pyarrow>=17.0",
+    "py3langid>=0.3",
+]
 
 [build-system]
 requires = ["uv_build>=0.12.0,<0.13.0"]

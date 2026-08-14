@@ -1,0 +1,66 @@
+[
+ {
+  "r": 4,
+  "model": "canonical",
+  "test_bits": 19.7236328125,
+  "residual": 1.0132789611816406e-06,
+  "secs": 44.72679781913757,
+  "params": 37892
+ },
+ {
+  "r": 4,
+  "model": "free",
+  "test_bits": 19.47878646850586,
+  "residual": null,
+  "secs": 18.02449369430542,
+  "params": 40968
+ },
+ {
+  "r": 8,
+  "model": "canonical",
+  "test_bits": 18.38509750366211,
+  "residual": 1.1920928955078125e-06,
+  "secs": 79.50146102905273,
+  "params": 149512
+ },
+ {
+  "r": 8,
+  "model": "free",
+  "test_bits": 17.787242889404297,
+  "residual": null,
+  "secs": 33.381295919418335,
+  "params": 163856
+ },
+ {
+  "r": 16,
+  "model": "canonical",
+  "test_bits": 16.776002883911133,
+  "residual": 2.9206275939941406e-06,
+  "secs": 334.26856780052185,
+  "params": 593936
+ },
+ {
+  "r": 16,
+  "model": "free",
+  "test_bits": 16.571596145629883,
+  "residual": null,
+  "secs": 58.38225293159485,
+  "params": 655392
+ },
+ {
+  "r": 32,
+  "model": "canonical",
+  "test_bits": 16.12852668762207,
+  "residual": 3.4570693969726562e-06,
+  "secs": 552.2541038990021,
+  "params": 2367520
+ },
+ {
+  "r": 32,
+  "model": "free",
+  "test_bits": 15.466523170471191,
+  "residual": null,
+  "secs": 140.11495184898376,
+  "params": 2621504
+ }
+]

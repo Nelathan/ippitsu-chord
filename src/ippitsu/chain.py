@@ -37,7 +37,7 @@ class FreeChain(torch.nn.Module):
         self.vl = torch.nn.Parameter(torch.randn(r) / math.sqrt(r))
         self.vr = torch.nn.Parameter(torch.randn(r) / math.sqrt(r))
 
-    def nll(self, xb):
+    def nll(self, xb, cb=None):
         B = xb.shape[0]
         v = self.vl.expand(B, -1).contiguous()
         log_amp = torch.zeros(B)

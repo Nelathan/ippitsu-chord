@@ -10,7 +10,7 @@ from pathlib import Path
 
 import torch
 
-__all__ = ["load_words", "encode", "split", "legal_dims"]
+__all__ = ["load_words", "encode", "split", "split_indices", "legal_dims"]
 
 
 def load_words(path, max_bytes: int = 10):
@@ -40,10 +40,17 @@ def encode(words, bits_per_symbol: int = 8, max_bytes: int = 10) -> torch.Tensor
     return torch.tensor(out, dtype=torch.long)
 
 
-def split(X, n_train: int = 60_000, n_test: int = 10_000, seed: int = 0):
+def split_indices(n: int, n_train: int = 60_000, n_test: int = 10_000, seed: int = 0):
+    """The train/test permutation itself, so raw words can be split in
+    alignment with their encoded rows (the word-level floor needs strings)."""
     g = torch.Generator().manual_seed(seed)
-    perm = torch.randperm(X.shape[0], generator=g)[: n_train + n_test]
-    return X[perm[:n_train]], X[perm[n_train:]]
+    perm = torch.randperm(n, generator=g)[: n_train + n_test]
+    return perm[:n_train], perm[n_train:]
+
+
+def split(X, n_train: int = 60_000, n_test: int = 10_000, seed: int = 0):
+    tr, te = split_indices(X.shape[0], n_train, n_test, seed)
+    return X[tr], X[te]
 
 
 def legal_dims(length: int, r: int, alphabet: int):
