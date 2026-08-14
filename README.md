@@ -18,24 +18,42 @@ and confident conclusions have already been retracted twice (see LESSONS).
 ## Where it sits
 
 MDM-Prime's real move was breaking the atom: a token stops being indivisible and
-becomes a set of parts, so a model can hold partial knowledge about it. Sixteen
-or so parts per token is not a flaw, it is just the price of binary over a large
-vocabulary. The cost is where the parts go: they become separate slots, and a
-single denoising step factorises over slots, so the correlation between them has
-to be recovered by iterating. That is the arpeggio — the notes are struck one
-after another because there is nowhere to strike them together.
+becomes a sequence of sub-tokens under a base-b encoding, so a diffusion model
+can hold partial knowledge about it — states interpolated between masked and
+unmasked, which is what removes the idle steps. Its experiments use two to eight
+sub-tokens per token; v2 goes to binary, where the count is log2 of the
+vocabulary. The sequence does lengthen by that factor.
 
-The chord is the alternative: one latent, one contraction, the joint over all
-the parts emitted at once and exactly normalised. What that is worth is
-measurable in this repo's own terms, because a chain at bond dimension 1 is
-precisely a fully factorised per-bit model. On the 80-step binary encoding it
-converges to 40.78 bits/word; the same chain at r=32 reaches 16.80. The joint is
-worth 23.98 bits/word, and that is the quantity an iterative scheme over the
-same slots has to buy back by taking more steps.
+What Prime does not do is factorise over those sub-tokens, and this repo's
+earlier framing that it did was simply wrong. The paper considers the product
+form and rejects it for exactly the two reasons one would expect, "(1) an
+independence assumption and (2) potential generation of invalid samples",
+modelling the joint instead with the invalid mass zeroed out. The cost is how
+the joint is represented — by enumeration, "exactly C entries in the logit
+outputs for each position", C being the vocabulary. So the decomposition buys
+intermediate diffusion states, not a cheaper denominator.
 
-(Read with care: v2's own numbers are known here only from its abstract. The
-factorisation gap above is measured on this repo's corpus and encoding, and is
-not a benchmark comparison against that paper.)
+The denominator is where this project differs, not the joint. Both emit a
+correlated joint over the parts; Prime pays a vocabulary-sized sum to normalise
+it, and a tensor-train contracts it instead. That is the whole of the claim, and
+it is narrower than the one this file used to make.
+
+Within the chunk, what correlation is worth here is measurable, because a chain
+at bond dimension 1 is exactly a fully factorised per-bit model. On the 80-step
+binary encoding it converges to 40.78 bits/word against 16.80 at r=32, so the
+joint is worth 23.98 bits/word. That number describes this repo's own models on
+this repo's corpus. It is not a comparison against Prime, which models a joint
+too.
+
+There is a cautionary postscript. Prime's authors have withdrawn the v2 preprint
+and published an errata: once the model captures dependencies among the
+variables, the MDM training loss "CANNOT represent a valid variational bound" on
+the data log-likelihood, so the reported perplexities do not stand — at six
+sub-tokens, 13.41 reported against 39.48 corrected. The tell was a loss falling
+below the entropy of the data, which is the same impossible number that exposed
+this repo's central bug (LESSONS 2). It also sharpens what exact normalisation
+is for: with Z = 1 by construction, bits/word here is a likelihood outright, not
+a bound whose validity has to be argued.
 
 This project asks whether the parts can stay inside the position. One hidden
 state, one contraction, the whole composite emitted correlated and exactly
@@ -222,7 +240,12 @@ Lesson 2 — the tell was a number that could not be true. The bug surfaced when
 the binary chain reported 9.7 bits/word, below the entropy of the word list
 itself. Plausible numbers hid it for hours; an impossible one exposed it in a
 minute. Every result in this repo is now paired with a check that can fail
-loudly: brute-forced Z, canonicality residual, a floor.
+loudly: brute-forced Z, canonicality residual, a floor. The same failure has
+since appeared in published work: MDM-Prime's authors withdrew their v2
+preprint after finding that a loss capturing dependencies among the variables
+is no longer a valid bound on log-likelihood, and theirs too fell below the
+entropy of the data (see REFERENCES). Sub-entropy is not a curiosity, it is
+the alarm.
 
 Lesson 3 — constraints have arithmetic preconditions. The final core must be a
 tight frame, so the alphabet must be at least as large as the final bond

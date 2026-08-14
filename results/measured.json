@@ -97,7 +97,7 @@
     {"alphabet": 2, "depth": 80, "r": 1, "optimiser": "sweep", "bits": 40.778,
      "sweeps": 8, "residual": "1.2e-07", "valid": true,
      "note": "r=1 is exactly the fully factorised per-bit model: no bond, a product of independent marginals. Converged (flat from sweep 6). This is what a decoder that cannot represent correlation within the chunk achieves in one shot, and it is worse even than the byte unigram (29.64) because independent bits cannot express byte structure."},
-    {"_note": "Against the r=32 sweep-trained binary chain at 16.80, the joint is worth 23.98 bits/word over full factorisation on the same encoding and split. That is the quantity a diffusion model over the same 16-or-so bit slots must recover by iterating, since a single denoising step factorises over slots; here it is carried in one contraction by the bond. It is also the honest scale for reading the Q3 conditioning gain of 0.458 bits -- the within-chunk joint is worth two orders of magnitude more than the context channel has so far delivered."}
+    {"_note": "Against the r=32 sweep-trained binary chain at 16.80, the joint is worth 23.98 bits/word over full factorisation on the same encoding and split. This measures this repo's own models on this repo's corpus and is NOT a comparison against MDM-Prime, which models a joint over its sub-tokens too (by enumerating C logits per position) rather than factorising -- see REFERENCES. It is the honest scale for reading the Q3 conditioning gain of 0.458 bits: the within-chunk joint is worth roughly fifty times what the context channel has so far delivered."}
   ],
   "q3_entry_bond_conditioning": [
     {"entry": 1, "context": "none", "bits": 19.924, "residual": "2.2e-05", "valid": true,

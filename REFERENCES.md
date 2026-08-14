@@ -13,22 +13,37 @@
   of the row-oblique and Stiefel manifolds. `src/ippitsu/optim.py` contains a
   reconstruction from the description, **not** their code.
 
-- **MDM-Prime-v2: Binary Encoding and Index Shuffling Enable Scaling of
-  Diffusion Language Models** — Chao, Sun, Quan, Lee, Krishnan,
-  <https://arxiv.org/abs/2603.16077>
-  The work this project reacts against, and the reason for the chord framing.
-  Prime breaks the token into parts so a model can hold partial knowledge of
-  it, but the parts have to become sequence positions, because the sequence is
-  the only place to put them. v2 settles on binary encoding — the same
-  decomposition as this repo's 80-step binary chain — plus index shuffling,
-  and reports that the subtokenizer's functional form itself inflates
-  cross-entropy against common tokenizers. The sixteen-fold part count is not
-  the objection — that is simply the price of binary over a large vocabulary.
-  The objection is that the parts land in separate slots which a single
-  denoising step factorises over, so their correlation must be bought back by
-  iterating. A chain inside one position emits that joint in one contraction
-  instead. Read from the abstract only; the full paper has not been read here,
-  and no number in this repo is a benchmark comparison against it.
+- **Beyond Masked and Unmasked: Discrete Diffusion Models via Partial Masking**
+  (MDM-Prime, NeurIPS 2025) — Chao, Sun, Liang, Lee, Krishnan,
+  <https://arxiv.org/abs/2505.18495>, code at
+  <https://github.com/chen-hao-chao/mdm-prime>
+  The work this project reacts against. A token becomes a sequence of ell
+  sub-tokens under base-b encoding, which lets a diffusion model occupy states
+  between masked and unmasked and so removes idle steps. Experiments use ell in
+  2, 3, 4, 6, 8; the sequence lengthens by that factor.
+
+  Note what it does *not* do, since this repo asserted the opposite for a while:
+  it does not factorise over sub-tokens. It considers the product form and
+  rejects it because of "(1) an independence assumption and (2) potential
+  generation of invalid samples", and models the joint with invalid mass zeroed.
+  The joint is represented by enumeration — "exactly C entries in the logit
+  outputs for each position" — so the decomposition buys intermediate diffusion
+  states, not a smaller denominator. The denominator, not the joint, is where
+  this project differs.
+
+- **MDM-Prime-v2** (binary encoding + index shuffling) —
+  arXiv 2603.16077, **withdrawn**; code at
+  <https://github.com/chen-hao-chao/mdm-prime-v2>
+
+- **Errata: dependency breaks validity** —
+  <https://chen-hao-chao.github.io/dependency-breaks-validity/>
+  The authors' own retraction, and required reading here. Once p_theta captures
+  dependencies among the variables, the MDM loss "CANNOT represent a valid
+  variational bound" on the data log-likelihood, so the reported perplexities do
+  not stand: at ell = 6, NLL <= 2.596 becomes <= 3.675, perplexity 13.41 becomes
+  39.48. The tell was a loss below the entropy of the data — the same impossible
+  number that exposed this repo's central bug. Cite Prime for idle steps and
+  sample quality, which the errata leaves intact, and not for likelihood.
 
 ## Cited from a discussion thread, arXiv IDs not yet confirmed
 
