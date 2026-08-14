@@ -175,7 +175,10 @@ raw latent instead of a centred, PCA-rotated one is worth 0.55 bits: a fixed
 rotation is absorbable into the first core and so a no-op, but centring is
 affine, cannot be absorbed, and removing the dominant common direction of a
 latent before projecting it onto the sphere destroys information. And the
-vocabulary ordering is worth more than that.
+vocabulary ordering is worth more than that. The third free lever was a null:
+the unit-norm boundary discards ||h||, but restoring it as an extra constant
+coordinate changes nothing measurable — the latent's direction carries what
+the chain can use, its magnitude does not.
 
 The ordering is a binary tree, and choosing it well buys rank. A token id's
 bit pattern is a path down a binary tree over the vocabulary — sixteen bits,

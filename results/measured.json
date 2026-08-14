@@ -480,6 +480,19 @@
    "note": "the matched control for the tree-ordered conditioned arm, run 2026-08-14 after noticing every unconditioned number was frequency-ordered. The tree is worth ~0.45 bits to the prior; the honest conditioning gain at matched ordering is 2.7-2.8 bits (best-vs-final to final-vs-final), not the 3.28 the cross-ordering comparison implied. Still never reaches the unigram floor."
   },
   {
+   "model": "chain, conditioned on RAW latent + magnitude coordinate",
+   "order": "embedding B-tree",
+   "entry": 1025,
+   "r": 256,
+   "bits_per_token": 9.694,
+   "params": 2189656,
+   "residual": "1.3e-06",
+   "sweeps": 14,
+   "secs": 109,
+   "valid": true,
+   "note": "null result. Appending a constant coordinate before normalising encodes ||h|| as beta/sqrt(||h||^2+beta^2) (appending ||h|| itself would cancel in the normalisation). 9.694 vs the 9.665 baseline is inside the ~0.12-bit seed noise: the latent's direction carries what the chain can use and its magnitude adds nothing measurable here. Closes the cheapest Q9 conjecture."
+  },
+  {
    "model": "chain, conditioned on frozen LM latent",
    "entry": 1024,
    "r": 256,

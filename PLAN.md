@@ -153,14 +153,15 @@ tree, the chain reaches 9.665 bits/token where the model's own head reaches
 4.834. The matched control — the unconditioned chain under the same tree
 ordering — sits at 12.50 (best 12.36), so the ordering is worth ~0.45 bits to
 the prior and the context is worth 2.7–2.8, about 40% of the 6.44 bits the
-latent carries about the next token, at 2.18M parameters against 67.1M. Neither arm converged
-and only one seed was run. Two free improvements have already landed — the raw
-latent rather than a centred one is worth 0.549 bits, and the embedding tree
-rather than frequency rank is worth 1.2 — so before adding machinery, exhaust
-what costs nothing. Then ask whether the shortfall is capacity, the sweep
-trainer reaching site 0 only twice per sweep, or the unit-norm boundary
-discarding the latent's magnitude, which is information thrown away by
-construction and cheap to restore as an extra coordinate.
+latent carries about the next token, at 2.18M parameters against 67.1M. Only
+one seed was run. Two free improvements landed — the raw latent rather than a
+centred one is worth 0.549 bits, the embedding tree rather than frequency rank
+1.2 — and the third was a null: restoring the latent's magnitude as an extra
+constant coordinate (encoding ||h|| as beta/sqrt(||h||^2+beta^2), since
+appending ||h|| itself cancels in the normalisation) lands at 9.694, inside
+seed noise of the baseline. The direction carries what the chain can use.
+What remains of the shortfall is capacity, the sweep trainer reaching site 0
+only twice per sweep, or convergence.
 
 Q10 — answered: the vocabulary ordering is a binary tree, and choosing it well
 buys rank. A token id's bits are a path down a tree over the vocabulary, and
