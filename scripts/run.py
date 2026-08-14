@@ -279,6 +279,80 @@ def context_staircase(args):
     return out
 
 
+def token_head(args):
+    """The chain as an actual LM head: spell out the next token from a frozen
+    latent. PLAN Q9, and the first test of the denominator claim.
+
+    Target is the next token as log2(V) bits, so the latent is asked for
+    exactly what it was trained to know and the comparison against the model's
+    own softmax is like for like. The frozen head's bits/token is a contender,
+    not a ceiling -- it never saw this corpus and the chain does, so beating it
+    is allowed and would not by itself mean anything about the denominator.
+    """
+    blob = torch.load(Path(args.words), weights_only=True)
+    Hs, Y, lm_bits, te = (blob["latents"], blob["targets"],
+                          blob["lm_bits"], blob["is_test"])
+    V, d = blob["vocab_size"], blob["hidden_size"]
+    L = V.bit_length() - 1
+    if args.relabel:
+        # Frequency-rank relabelling: a bijection on [0, V), so no information
+        # is added or lost, but the high bits come to mean "is this a common
+        # token" instead of nothing at all. Raw BPE ids are arbitrary integers
+        # whose bit patterns a low-rank chain cannot exploit; this is the same
+        # problem MDM-Prime-v2 attacks with index shuffling, and PLAN's
+        # "Ordering" lead by another name. Ranks are computed on train only.
+        order = torch.argsort(torch.bincount(Y[~te], minlength=V), descending=True)
+        rank = torch.empty(V, dtype=torch.long)
+        rank[order] = torch.arange(V)
+        Y = rank[Y]
+    bits = torch.stack([(Y >> (L - 1 - j)) & 1 for j in range(L)], dim=1).long()
+    Xtr, Xte = bits[~te], bits[te]
+    Htr, Hte = Hs[~te], Hs[te]
+    lm_test = float(lm_bits[te].mean())
+    print(f"[{blob['model']}] d={d} V={V} L={L} "
+          f"train={int((~te).sum())} test={int(te.sum())}")
+    print(f"[frozen LM own head] {lm_test:.3f} bits/token, "
+          f"{d * V / 1e6:.1f}M params in the head")
+
+    mu = Htr.mean(0, keepdim=True)
+    _, _, Vt = torch.linalg.svd(Htr - mu, full_matrices=False)
+
+    out = []
+    plan = [(int(v), False) for v in args.entries.split(",")]
+    if args.control:
+        plan += [(int(v), True) for v in args.entries.split(",") if int(v) > 1]
+    for c, shuffled in plan:
+        if c == 1:
+            ctr = cte = None
+        else:
+            # fixed PCA projection, computed on train latents only and frozen:
+            # not a learned interface, and c = d is the design -- this is a
+            # compute compromise, recorded as one.
+            P = Vt[:c].T
+            ctr, cte = (Htr - mu) @ P, (Hte - mu) @ P
+            if shuffled:
+                g = torch.Generator().manual_seed(args.seed + 1)
+                ctr = ctr[torch.randperm(ctr.shape[0], generator=g)]
+                cte = cte[torch.randperm(cte.shape[0], generator=g)]
+        tag = f"c={c}" + (" (shuffled latents)" if shuffled else "")
+        print(f"[chain {tag} r={args.r}]")
+        torch.manual_seed(args.seed)
+        m = SweepChain(L, 2, args.r, entry=c)
+        res = sweep_train(m, Xtr, Xte, args.sweeps, lr=args.lr,
+                          steps_per_site=args.steps_per_site, ctr=ctr, cte=cte)
+        out.append({"entry": c, "shuffled_latents": shuffled,
+                    "bits_per_token": res["test_bits"],
+                    "lm_head_bits_per_token": round(lm_test, 3),
+                    "chain_params": res["params"], "softmax_head_params": d * V,
+                    "param_ratio": round(d * V / res["params"], 1),
+                    "residual": res["residual"], "secs": res["secs"],
+                    "history": res["history"]})
+        print(f"  -> {res['test_bits']:.3f} bits/token vs LM {lm_test:.3f}; "
+              f"{res['params'] / 1e6:.2f}M params vs {d * V / 1e6:.1f}M "
+              f"({d * V / res['params']:.0f}x)")
+    return out
+
+
 def base(args):
     words = data.load_words(args.words, args.max_bytes)
     X = data.encode(words, 8, args.max_bytes)
@@ -296,7 +370,8 @@ def base(args):
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("experiment", choices=["depth", "rank", "lock-dof", "baselines", "gauge",
-                                          "sweep-vs-sgd", "context-ceiling", "context-staircase"])
+                                          "sweep-vs-sgd", "context-ceiling", "context-staircase",
+                                          "token-head"])
     p.add_argument("--words", required=True, help="newline-delimited word list")
     p.add_argument("--langs", default=None,
                    help="per-occurrence language codes; defaults to <words>.lang.txt")
@@ -310,6 +385,9 @@ if __name__ == "__main__":
                    help="sweep-vs-sgd only: 8=bytes, 1=the 80-step binary chain")
     p.add_argument("--lr", type=float, default=0.01)
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--steps-per-site", type=int, default=15)
+    p.add_argument("--relabel", action="store_true",
+                   help="token-head only: relabel tokens by train frequency rank")
     p.add_argument("--control", action="store_true",
                    help="context-staircase only: add shuffled-context arms at matched params")
     p.add_argument("--entries", default="1,8",
@@ -321,7 +399,8 @@ if __name__ == "__main__":
     fn = {"depth": depth, "rank": rank, "lock-dof": lock_dof, "baselines": base,
           "gauge": gauge, "sweep-vs-sgd": sweep_vs_sgd,
           "context-ceiling": context_ceiling,
-          "context-staircase": context_staircase}[a.experiment]
+          "context-staircase": context_staircase,
+          "token-head": token_head}[a.experiment]
     res = fn(a)
     print(json.dumps(res, indent=1))
     if a.out:

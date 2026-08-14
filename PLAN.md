@@ -120,14 +120,33 @@ used the broken retraction. The idea survives; the number does not. Re-measure
 the profile under the fixed retraction, then re-cut — or let two-site sweeps
 choose the taper directly, which is the same idea done principled.
 
-Q7 — Does the entry bond generalise across a continuous context, or only look
-up contexts it has memorised? Q3 used eight one-hot labels, each seen
-thousands of times, so nothing in it required generalisation at all; read
-uncharitably it trained eight models sharing cores. A latent is a point on a
-sphere that never repeats, so this is the question the design actually stands
-or falls on, and it is cheap: hold out contexts, or interpolate between two
-language vectors and ask whether the emitted distribution moves sensibly
-between the two prior shapes. Do this before anything that costs more.
+Q7 — answered: yes, the entry bond generalises across a continuous context.
+Fed the 1024-dimensional hidden state of a frozen LFM2.5-230M-Base as the
+boundary vector, the chain gains 1.522 bits per token over unconditioned and
+crosses the token-unigram floor, with every held-out latent coming from a
+document the chain never saw and no context vector ever repeating. That is
+not the eight-memorised-columns situation of Q3. Two traps had to be cleared
+first and both are recorded in measured.json: raw BPE ids have no exploitable
+bit structure until relabelled by frequency rank, and a distribution over
+sixteen bits needs bond dimension 256 at the middle cut, below which a wider
+entry makes things monotonically worse and looks exactly like conditioning
+failing.
+
+Note what would have been concluded from the first pass. At r=32 the numbers
+read "conditioning hurts, monotonically in c" -- a clean, plausible, entirely
+false finding. What caught it was the floor: the unconditioned chain sat below
+a token unigram table, so nothing downstream of it was readable. Keep a floor
+next to every conditioning number.
+
+Q9 — How far can the chain head actually go against a softmax? Open, and the
+gap is large. On frozen latents the chain reaches 11.419 bits/token where the
+model's own head reaches 4.834, so roughly 1.5 of the ~7 bits the latent
+carries about the next token are being extracted. Parameter count is 2.18M
+against 67.1M. Neither arm converged and only one seed was run. Before
+anything else: converge it, then raise r past 256 and widen the entry funnel,
+then ask whether the shortfall is capacity, the sweep trainer reaching site 0
+only twice per sweep, or the unit-norm boundary discarding the latent's
+magnitude.
 
 Q8 — How binding is the denominator/bandwidth trade? Z = ||v||^2 holds for
 every v only because the distribution is linear in v v^T, and that linearity

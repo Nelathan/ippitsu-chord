@@ -81,10 +81,24 @@ __all__ = ["SweepChain", "sweep_train"]
 
 
 def _taper(length: int, alphabet: int, r: int, entry: int = 1):
-    """d_0 = entry, d_L = 1, d_i = min(r, entry * V**i, V**(L-i)) between."""
+    """Bond dims for a chain with a c-dimensional entry.
+
+    Three bounds meet here. Two are what is knowable: at most entry * V**i
+    distinct histories after i symbols, at most V**(L-i) distinguishable
+    futures with L-i left. The third only bites for a wide entry -- since
+    right-canonicality needs d_i <= V * d_{i+1}, a bond can shrink by at most
+    a factor of V per site, so descending from c forces d_i >= c / V**i. A
+    wide entry therefore pays for a funnel on the way in, and that funnel is
+    where a projection matrix would otherwise have sat.
+
+    At entry = 1 the floor is vacuous and this is the old
+    min(r, V**i, V**(L-i)).
+    """
     dims = [entry]
     for i in range(1, length):
-        dims.append(min(r, entry * alphabet ** i, alphabet ** (length - i)))
+        floor = -(-entry // alphabet ** i)  # ceil, the descent constraint
+        dims.append(min(max(r, floor), entry * alphabet ** i,
+                        alphabet ** (length - i)))
     dims.append(1)
     for i, (d_in, d_out) in enumerate(zip(dims, dims[1:])):
         if d_in > alphabet * d_out:
@@ -114,18 +128,21 @@ class SweepChain(torch.nn.Module):
         self._right_canonicalize_all()
 
     def context_vectors(self, cb, batch: int):
-        """Context indices -> unit boundary vectors in R^c.
+        """Context -> unit boundary vectors in R^c.
 
-        One-hot for now: the context is a discrete label, so the vector is a
-        basis element and there is no learned interface anywhere in the
-        reading. A dense context (an LLM hidden state) would arrive here
-        already normalised, which is the whole point of PLAN Q3 -- nothing
-        about the chain below changes.
+        `cb` may be integer labels, which become one-hot basis vectors, or an
+        (N, c) float tensor used directly and renormalised. The float path is
+        what a dense context needs -- an LLM hidden state, or the noisy labels
+        of PLAN Q7 -- and nothing about the chain below changes between them.
         """
         if self.c == 1:
             return torch.ones(batch, 1)
         if cb is None:
-            raise ValueError(f"chain has entry width c={self.c}; context indices required")
+            raise ValueError(f"chain has entry width c={self.c}; context required")
+        if cb.dtype.is_floating_point:
+            if cb.shape != (batch, self.c):
+                raise ValueError(f"context vectors must be {(batch, self.c)}, got {tuple(cb.shape)}")
+            return cb / (cb.norm(dim=1, keepdim=True) + 1e-30)
         return torch.nn.functional.one_hot(cb, self.c).float()
 
     def _right_canonicalize_all(self):
@@ -171,7 +188,7 @@ class SweepChain(torch.nn.Module):
             E = torch.ones(1, 1)
             for i in range(self.L - 1, -1, -1):
                 A = self.cores[i]
-                E = torch.einsum("xij,jk,xlk->il", A, E, A)
+                E = torch.matmul(torch.matmul(A, E), A.transpose(1, 2)).sum(0)
         return E
 
     def nll(self, xb, cb=None):
@@ -187,7 +204,7 @@ class SweepChain(torch.nn.Module):
         log_amp = torch.zeros(B)
         for i in range(self.L):
             A = self.cores[i]
-            v = torch.bmm(v.unsqueeze(1), A[xb[:, i]]).squeeze(1)
+            v = _gather_free_matmul(v, A, xb[:, i])
             s = v.norm(dim=1, keepdim=True) + 1e-30
             v = v / s
             log_amp = log_amp + torch.log(s.squeeze(1))
@@ -220,33 +237,49 @@ class SweepChain(torch.nn.Module):
         return worst
 
 
-def _gram_basis(c: int):
-    """G_0 for each of the c basis contexts: G[j] = e_j e_j^T."""
-    G = torch.zeros(c, c, c)
-    for j in range(c):
-        G[j, j, j] = 1.0
-    return G
+def _gather_free_matmul(v, A, x, transpose=False):
+    """v[n] @ A[x[n]] (or A[x[n]] @ v[n] when transpose), without ever
+    materialising A[x].
 
-
-def _extend_gram(G, A):
-    """G_{i+1} = sum_x A[x]^T G_i A[x], one site further right."""
-    with torch.no_grad():
-        return torch.einsum("xij,cik,xkl->cjl", A, G, A)
-
-
-def _build_gram_stack(cores, c, upto):
-    """Context Gram at every center k = 0..upto, one forward pass.
-
-    Needed on the leftward half-sweep, where the sites left of the center are
-    not revisited before they are used and so can be swept up in advance --
-    the mirror of _build_left_stack's role for the environments.
+    The obvious `A[x]` gather builds an (N, d_in, d_out) tensor. That is
+    harmless while bonds are tens wide, and catastrophic once the entry bond
+    is hundreds: at N = 46k and a (512, 256) core it is 24 GB, and the machine
+    thrashes rather than fails, which reads as "the contraction is slow"
+    instead of "you allocated 24 GB". Grouping the batch by symbol does the
+    same arithmetic in the same order with none of it.
     """
-    G = _gram_basis(c)
-    out = [G]
-    for i in range(upto):
-        G = _extend_gram(G, cores[i])
-        out.append(G)
-    return out
+    N, V = x.shape[0], A.shape[0]
+    d_out = A.shape[1] if transpose else A.shape[2]
+    parts, idxs = [], []
+    for s in range(V):
+        idx = (x == s).nonzero(as_tuple=True)[0]
+        if idx.numel() == 0:
+            continue
+        vs = v.index_select(0, idx)
+        parts.append(vs @ A[s].t() if transpose else vs @ A[s])
+        idxs.append(idx)
+    out = v.new_zeros(N, d_out)
+    return out.index_put((torch.cat(idxs),), torch.cat(parts))
+
+
+def _left_partition(cores, k, H):
+    """E_0 (c x c) such that Z(v) = v^T E_0 v, given H = sum_x A_k[x] A_k[x]^T.
+
+    Backward recursion E_i = sum_x A_i[x] E_{i+1} A_i[x]^T over the sites left
+    of the center, with the right side already telescoped to the identity by
+    right-canonicality. Differentiable in H and hence in the active core; the
+    left cores are detached, since they are constants of this site visit.
+
+    This is the general form. An earlier version propagated a per-context Gram
+    forward instead, which is cheaper but assumes finitely many contexts -- fine
+    for one-hot labels, useless for a context vector that never repeats. At
+    c = 1 both reduce to ||A_k||_F^2.
+    """
+    E = H
+    for i in range(k - 1, -1, -1):
+        A = cores[i].detach()
+        E = torch.matmul(torch.matmul(A, E), A.transpose(1, 2)).sum(0)
+    return E
 
 
 def _build_right_stack(cores, xb):
@@ -259,7 +292,7 @@ def _build_right_stack(cores, xb):
         vs, lss = [None] * (L - 1), [None] * (L - 1)
         for i in range(L - 1, 0, -1):
             A = cores[i]
-            v = torch.bmm(A[xb[:, i]], v.unsqueeze(2)).squeeze(2)
+            v = _gather_free_matmul(v, A, xb[:, i], transpose=True)
             s = v.norm(dim=1, keepdim=True) + 1e-30
             v = v / s
             ls = ls + torch.log(s.squeeze(1))
@@ -277,7 +310,7 @@ def _build_left_stack(cores, xb, v0):
         vs, lss = [None] * L, [None] * L
         for i in range(0, L - 1):
             A = cores[i]
-            v = torch.bmm(v.unsqueeze(1), A[xb[:, i]]).squeeze(1)
+            v = _gather_free_matmul(v, A, xb[:, i])
             s = v.norm(dim=1, keepdim=True) + 1e-30
             v = v / s
             ls = ls + torch.log(s.squeeze(1))
@@ -285,12 +318,12 @@ def _build_left_stack(cores, xb, v0):
     return vs, lss
 
 
-def _train_site(A, xb, cb, k, L_env, L_ls, R_env, R_ls, G, steps, lr, bs):
+def _train_site(A, xb, vb, k, L_env, L_ls, R_env, R_ls, cores, steps, lr, bs):
     """Adam micro-optimisation of one core.
 
-    Z is per-context: Z_j = <G_j, sum_x A[x] A[x]^T>. G does not depend on A,
-    so it is a constant of this call; at c = 1 it is the identity and Z is
-    ||A||_F^2, the unconditioned shortcut.
+    Z is per-sample: Z_n = v_n^T E_0 v_n, with E_0 obtained by propagating
+    sum_x A[x] A[x]^T back through the left-canonical sites. At c = 1 the
+    context vector is 1 and this is the ||A||_F^2 shortcut.
     """
     N = xb.shape[0]
     opt = torch.optim.Adam([A], lr=lr)
@@ -298,13 +331,14 @@ def _train_site(A, xb, cb, k, L_env, L_ls, R_env, R_ls, G, steps, lr, bs):
         idx = torch.randint(0, N, (min(bs, N),))
         l, ls_l = L_env[idx], L_ls[idx]
         r, ls_r = R_env[idx], R_ls[idx]
+        v = vb[idx]
         xk = xb[idx, k]
-        t = torch.bmm(l.unsqueeze(1), A[xk]).squeeze(1)
+        t = _gather_free_matmul(l, A, xk)
         psi_local = (t * r).sum(dim=1)
         log_amp = ls_l + ls_r + torch.log(psi_local.abs() + 1e-30)
         H = torch.einsum("xij,xkj->ik", A, A)
-        Zc = torch.einsum("cij,ij->c", G, H)
-        logZ = torch.log(Zc[cb[idx]] + 1e-30) if cb is not None else torch.log(Zc[0] + 1e-30)
+        E0 = _left_partition(cores, k, H)
+        logZ = torch.log(torch.einsum("bi,ij,bj->b", v, E0, v) + 1e-30)
         loss = (logZ - 2 * log_amp).mean()
         opt.zero_grad()
         loss.backward()
@@ -324,8 +358,7 @@ def _shift_right(model, k, xb, L_env, L_ls):
         nxt = model.cores[k + 1].data.double()
         model.cores[k + 1].data.copy_(torch.einsum("ij,xjk->xik", S, nxt).float())
 
-        Csel = C[xb[:, k]].float()
-        l_new = torch.bmm(L_env.unsqueeze(1), Csel).squeeze(1)
+        l_new = _gather_free_matmul(L_env, C.float(), xb[:, k])
         s = l_new.norm(dim=1, keepdim=True) + 1e-30
         l_new = l_new / s
         L_ls_new = L_ls + torch.log(s.squeeze(1))
@@ -343,8 +376,7 @@ def _shift_left(model, k, xb, R_env, R_ls):
         prev = model.cores[k - 1].data.double()
         model.cores[k - 1].data.copy_(torch.einsum("xij,jk->xik", prev, S).float())
 
-        Csel = C[xb[:, k]].float()
-        r_new = torch.bmm(Csel, R_env.unsqueeze(2)).squeeze(2)
+        r_new = _gather_free_matmul(R_env, C.float(), xb[:, k], transpose=True)
         s = r_new.norm(dim=1, keepdim=True) + 1e-30
         r_new = r_new / s
         R_ls_new = R_ls + torch.log(s.squeeze(1))
@@ -367,29 +399,26 @@ def sweep_train(model: SweepChain, Xtr, Xte, n_sweeps: int, steps_per_site: int 
     t0 = time.time()
     history = []
     for sw in range(n_sweeps):
-        # rightward: center 0 -> L-1. The Gram grows with the sweep.
+        # rightward: center 0 -> L-1
         R_stack, R_ls_stack = _build_right_stack(model.cores, Xtr)
         L_env, L_ls = vtr, torch.zeros(N)
-        G = _gram_basis(model.c)
         for k in range(model.L):
             R_env, R_ls = ((R_stack[k], R_ls_stack[k]) if k < model.L - 1
                            else (torch.ones(N, 1), torch.zeros(N)))
-            _train_site(model.cores[k], Xtr, ctr, k, L_env, L_ls, R_env, R_ls, G,
-                        steps_per_site, lr, bs)
+            _train_site(model.cores[k], Xtr, vtr, k, L_env, L_ls, R_env, R_ls,
+                        model.cores, steps_per_site, lr, bs)
             if k < model.L - 1:
                 L_env, L_ls = _shift_right(model, k, Xtr, L_env, L_ls)
-                G = _extend_gram(G, model.cores[k].data)
         model.center = model.L - 1
 
-        # leftward: center L-1 -> 0. The Gram shrinks, so it is precomputed.
+        # leftward: center L-1 -> 0
         L_stack, L_ls_stack = _build_left_stack(model.cores, Xtr, vtr)
-        G_stack = _build_gram_stack(model.cores, model.c, model.L - 1)
         R_env, R_ls = torch.ones(N, 1), torch.zeros(N)
         for k in range(model.L - 1, -1, -1):
             L_env, L_ls = ((L_stack[k], L_ls_stack[k]) if k > 0
                            else (vtr, torch.zeros(N)))
-            _train_site(model.cores[k], Xtr, ctr, k, L_env, L_ls, R_env, R_ls,
-                        G_stack[k], steps_per_site, lr, bs)
+            _train_site(model.cores[k], Xtr, vtr, k, L_env, L_ls, R_env, R_ls,
+                        model.cores, steps_per_site, lr, bs)
             if k > 0:
                 R_env, R_ls = _shift_left(model, k, Xtr, R_env, R_ls)
         model.center = 0

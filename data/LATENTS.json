@@ -1,0 +1,14 @@
+{
+  "model": "LiquidAI/LFM2.5-230M-Base",
+  "hidden_size": 1024,
+  "vocab_size": 65536,
+  "n_documents": 220,
+  "n_positions": 56035,
+  "n_test_positions": 10174,
+  "max_tokens": 256,
+  "lm_test_bits_per_token": 4.834257125854492,
+  "lm_train_bits_per_token": 4.738150119781494,
+  "softmax_head_params": 67108864,
+  "seed": 0,
+  "split": "by document; held-out latents come from unseen documents"
+}

@@ -12,8 +12,8 @@ import math
 import torch
 
 from ippitsu.gauge import _sym_sqrt
-from ippitsu.sweep import (SweepChain, _build_gram_stack, _build_left_stack,
-                            _build_right_stack, _shift_left, _shift_right,
+from ippitsu.sweep import (SweepChain, _build_left_stack, _build_right_stack,
+                            _left_partition, _shift_left, _shift_right,
                             sweep_train)
 
 
@@ -154,7 +154,8 @@ def test_entry_bond_is_a_povm():
 def test_conditioned_z_matches_brute_force_at_every_center():
     """The mixed-gauge shortcut Z = ||A_center||_F^2 is FALSE once c > 1: the
     telescoping enters from the left as v v^T, not the identity. The trainer
-    uses <G_k, sum_x A_k A_k^T> instead. Brute-force both, at every center."""
+    propagates sum_x A_k[x] A_k[x]^T back through the left-canonical sites to
+    get E_0 instead. Brute-force both, at every center."""
     torch.manual_seed(0)
     c, L, V, r = 4, 5, 2, 8
     model = SweepChain(L, V, r, entry=c)
@@ -172,14 +173,14 @@ def test_conditioned_z_matches_brute_force_at_every_center():
     for j in range(c):
         assert abs(float(E[j, j]) - brute_Z(j)) < 1e-3, f"context {j}"
 
-    # and so does the trainer's context-Gram form, at every center position
+    # and so does the trainer's E_0 form, at every center position
     L_env, L_ls = torch.eye(c)[torch.zeros(N, dtype=torch.long)], torch.zeros(N)
     naive_ever_wrong = False
     for k in range(model.L - 1):
         with torch.no_grad():
-            G = _build_gram_stack(model.cores, c, k)[k]
             H = torch.einsum("xij,xkj->ik", model.cores[k], model.cores[k])
-            Zc = torch.einsum("cij,ij->c", G, H)
+            E0 = _left_partition(model.cores, k, H)
+            Zc = torch.diagonal(E0)
             naive = float((model.cores[k] ** 2).sum())
         for j in range(c):
             assert abs(float(Zc[j]) - brute_Z(j)) < 1e-3, f"center={k} context={j}"
@@ -205,3 +206,23 @@ def test_conditioned_probabilities_sum_to_one_per_context():
         with torch.no_grad():
             p = torch.exp(-model.nll(allx, cb))
         assert abs(float(p.sum()) - 1.0) < 1e-4, f"context {j}"
+
+
+def test_continuous_context_is_normalised():
+    """A context that never repeats must still give an exactly normalised
+    distribution -- PLAN Q7 feeds the entry bond arbitrary points on the
+    sphere, and each one has to define a real probability distribution."""
+    torch.manual_seed(0)
+    c, L, V, r = 4, 5, 2, 8
+    model = SweepChain(L, V, r, entry=c)
+    _right_canonicalize_site0(model)
+    allx = torch.tensor([[(n >> j) & 1 for j in range(L - 1, -1, -1)]
+                         for n in range(V ** L)])
+    g = torch.Generator().manual_seed(7)
+    for _ in range(5):
+        v = torch.randn(1, c, generator=g)
+        v = v / v.norm()
+        vb = v.expand(allx.shape[0], -1).contiguous()
+        with torch.no_grad():
+            p = torch.exp(-model.nll(allx, vb))
+        assert abs(float(p.sum()) - 1.0) < 1e-4, f"v={v.tolist()}"

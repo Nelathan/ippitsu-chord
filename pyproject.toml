@@ -17,6 +17,10 @@ data = [
     "pyarrow>=17.0",
     "py3langid>=0.3",
 ]
+lm = [
+    "huggingface-hub>=0.26",
+    "transformers>=4.56",
+]
 
 [build-system]
 requires = ["uv_build>=0.12.0,<0.13.0"]
