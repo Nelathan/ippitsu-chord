@@ -455,6 +455,7 @@
   },
   {
    "model": "chain, unconditioned",
+   "order": "frequency rank",
    "entry": 1,
    "r": 256,
    "bits_per_token": 12.941,
@@ -464,6 +465,19 @@
    "residual": "9.5e-07",
    "valid": true,
    "note": "overfits after sweep 6 and never reaches the unigram floor"
+  },
+  {
+   "model": "chain, unconditioned",
+   "order": "embedding B-tree",
+   "entry": 1,
+   "r": 256,
+   "bits_per_token": 12.501,
+   "best_bits": 12.355,
+   "best_sweep": 5,
+   "params": 174080,
+   "residual": "8.3e-07",
+   "valid": true,
+   "note": "the matched control for the tree-ordered conditioned arm, run 2026-08-14 after noticing every unconditioned number was frequency-ordered. The tree is worth ~0.45 bits to the prior; the honest conditioning gain at matched ordering is 2.7-2.8 bits (best-vs-final to final-vs-final), not the 3.28 the cross-ordering comparison implied. Still never reaches the unigram floor."
   },
   {
    "model": "chain, conditioned on frozen LM latent",

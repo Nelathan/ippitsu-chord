@@ -152,14 +152,19 @@ the chain never saw, and no context vector ever repeating:
 |---|---|---|
 | the model's own softmax | 4.83 | 67.1M |
 | token unigram table | 11.93 | — |
-| chain, unconditioned | 12.94 | 0.17M |
-| chain on the latent | 9.67 | 2.18M |
+| chain, unconditioned, frequency order | 12.94 | 0.17M |
+| chain, unconditioned, tree order | 12.50 | 0.17M |
+| chain on the latent, tree order | 9.67 | 2.18M |
 
-So context is worth 3.3 bits here and carries the chain well past the unigram
-floor, on a context that is continuous and never seen twice. It is not
-competitive: roughly 1.5 of the ~6.4 bits the latent carries about the token
-are being extracted, and the parameter ratio is 31x rather than the hundreds
-the design is aiming at. Neither arm has converged and only one seed was run.
+The matched control settles attribution: the tree ordering helps the prior by
+about 0.45 bits on its own (best 12.36 before overfitting sets in at sweep 5),
+and the remaining 2.7–2.8 bits are the context. That carries the chain well
+past the unigram floor — which the unconditioned chain never reaches under
+either ordering — on a context that is continuous and never seen twice. It is
+not yet competitive: about 40% of the ~6.4 bits the latent carries about the
+token are being extracted, and the parameter ratio is 31x rather than the
+hundreds the design is aiming at. Neither conditioned arm has converged and
+only one seed was run.
 
 Two of those bits came from things that cost no parameters at all. Taking the
 raw latent instead of a centred, PCA-rotated one is worth 0.55 bits: a fixed

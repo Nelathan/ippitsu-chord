@@ -18,7 +18,7 @@ prior, and it is where the design either works or doesn't. It now works in
 sign: a real frozen latent reaches the chain through the entry bond and
 generalises across contexts never seen (Q7), spelling out a whole token from
 one vector with the partition function identically one. It does not yet work
-in magnitude — about a quarter of the available context bits are extracted,
+in magnitude — about 40% of the available context bits are extracted,
 and the head is thirty-one times smaller than the softmax it is measured
 against rather than the hundreds the design is aiming at (Q9).
 
@@ -150,8 +150,10 @@ next to every conditioning number.
 Q9 — How far can the chain head actually go against a softmax? Open, and the
 gap is large. On frozen latents with the raw hidden state and the embedding
 tree, the chain reaches 9.665 bits/token where the model's own head reaches
-4.834, so roughly 1.5 of the 6.44 bits the latent carries about the next token
-are being extracted, at 2.18M parameters against 67.1M. Neither arm converged
+4.834. The matched control — the unconditioned chain under the same tree
+ordering — sits at 12.50 (best 12.36), so the ordering is worth ~0.45 bits to
+the prior and the context is worth 2.7–2.8, about 40% of the 6.44 bits the
+latent carries about the next token, at 2.18M parameters against 67.1M. Neither arm converged
 and only one seed was run. Two free improvements have already landed — the raw
 latent rather than a centred one is worth 0.549 bits, and the embedding tree
 rather than frequency rank is worth 1.2 — so before adding machinery, exhaust
