@@ -420,6 +420,15 @@
    "_note": "Measured before any conditioned chain exists, deliberately: this is the ceiling any conditioning channel could deliver, fixed in advance so the chain result cannot be graded against a moving target. Q3 experiments run in the balanced regime; the natural regime leaves too little signal to distinguish a broken channel from an absent one."
   }
  ],
+ "q11_per_site_profiles_from_the_frozen_lm": {
+  "setup": "10197 positions from 40 documents, LFM2.5-230M-Base predictive distributions reordered into embedding-B-tree code order. Raw arrays in data/LATENTS.json.",
+  "context_demand_I_h_xk_given_prefix": [0.20, 0.62, 0.36, 0.22, 0.33, 0.35, 0.38, 0.48, 0.38, 0.50, 0.45, 0.47, 0.47, 0.44, 0.41, 0.38],
+  "cond_entropy_per_site": [0.21, 0.28, 0.24, 0.31, 0.21, 0.33, 0.34, 0.40, 0.26, 0.30, 0.28, 0.28, 0.34, 0.29, 0.23, 0.17],
+  "cut_mi_given_context": [0.21, 0.48, 0.70, 0.98, 1.13, 1.36, 1.57, 1.79, 1.83, 1.84, 1.76, 1.60, 1.41, 1.08, 0.60],
+  "cut_mi_no_context": [0.32, 0.98, 1.35, 1.53, 1.59, 1.64, 1.69, 1.81, 1.71, 1.64, 1.46, 1.24, 1.07, 0.81, 0.45],
+  "valid": true,
+  "note": "Three readings, two of them against expectation.\n\nContext demand is FLAT, not front-loaded. I(h; x_k | x_<k) runs 0.20 to 0.62 across all sixteen levels with no taper, summing to 6.44 bits -- which independently confirms the ~7 bits the latent was estimated to carry about the token. The guess that the top of the tree needs context and the leaves do not is simply wrong: every level needs about the same. So a sideload should be uniform-width; there is no taper to exploit on that axis.\n\nConditioning does NOT reduce what the bond must carry, except early. Cut MI given context is lower than unconditional at cuts 1-3 (0.21 vs 0.32, 0.48 vs 0.98) and HIGHER from cut 9 onward (1.76 vs 1.46, 1.60 vs 1.24, 1.41 vs 1.07). Once context concentrates the distribution on a handful of tokens, the correlation among the remaining bits gets stronger, not weaker. This undercuts the argument that sideloading lets the bond rank collapse -- it may relieve the entry and not the middle.\n\nMI under-predicts required rank by about two orders of magnitude. Peak cut MI is 1.84 bits, and the Born bound 2*log2(r) >= MI would license r = 2. Measured, this chain needs r = 256 and is visibly starved at r = 64. So an MI-shaped taper would catastrophically under-provision, and PLAN Q6 cannot be revived in that form. The quantity that sets the taper is the Schmidt spectrum across each cut, not the information crossing it. Consistent with the same trap in q7_q9: low MI, arbitrary labels, near-full rank.\n\nThe shape that IS real: cut demand is low at both ends and peaked in the middle, which is the taper the exit constraint already imposes."
+ },
  "q10_vocabulary_ordering_is_a_binary_tree": [
   {"order": "frequency rank", "r": 64, "bits_per_token": 12.626, "params": 1450000, "valid": true},
   {"order": "frequency rank", "r": 256, "bits_per_token": 10.870, "params": 2179072, "valid": true},
