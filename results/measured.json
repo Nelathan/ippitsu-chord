@@ -93,6 +93,12 @@
      "note": "equal occurrences per language (7.5k each, limited by nl=9158 in the full corpus). Pooled bits are higher than natural because eight vocabularies share one 60k budget. The realizable budget for PLAN Q3 is bracketed: the per-language table gain 1.855 is a LOWER bound (each conditional table trains on 7.5k words against the pooled table's 60k, so it is data-starved), the plug-in MI 2.616 an UPPER bound (plug-in MI is biased upward at this type-to-sample ratio). A conditioning channel is to be read against that bracket, not against zero."},
     {"_note": "Measured before any conditioned chain exists, deliberately: this is the ceiling any conditioning channel could deliver, fixed in advance so the chain result cannot be graded against a moving target. Q3 experiments run in the balanced regime; the natural regime leaves too little signal to distinguish a broken channel from an absent one."}
   ],
+  "factorization_floor_binary": [
+    {"alphabet": 2, "depth": 80, "r": 1, "optimiser": "sweep", "bits": 40.778,
+     "sweeps": 8, "residual": "1.2e-07", "valid": true,
+     "note": "r=1 is exactly the fully factorised per-bit model: no bond, a product of independent marginals. Converged (flat from sweep 6). This is what a decoder that cannot represent correlation within the chunk achieves in one shot, and it is worse even than the byte unigram (29.64) because independent bits cannot express byte structure."},
+    {"_note": "Against the r=32 sweep-trained binary chain at 16.80, the joint is worth 23.98 bits/word over full factorisation on the same encoding and split. That is the quantity a diffusion model over the same 16-or-so bit slots must recover by iterating, since a single denoising step factorises over slots; here it is carried in one contraction by the bond. It is also the honest scale for reading the Q3 conditioning gain of 0.458 bits -- the within-chunk joint is worth two orders of magnitude more than the context channel has so far delivered."}
+  ],
   "q3_entry_bond_conditioning": [
     {"entry": 1, "context": "none", "bits": 19.924, "residual": "2.2e-05", "valid": true,
      "note": "unconditioned control, balanced split, byte alphabet L=10 r=16, 15 sweeps"},

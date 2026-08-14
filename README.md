@@ -18,13 +18,24 @@ and confident conclusions have already been retracted twice (see LESSONS).
 ## Where it sits
 
 MDM-Prime's real move was breaking the atom: a token stops being indivisible and
-becomes a set of parts, so a model can hold partial knowledge about it. The cost
-was that the parts had to become time — roughly 16 sequence positions per token —
-because the sequence was the only place to put them. That is the arpeggio. Its
-v2 settles on binary encoding, the same decomposition as the 80-step binary
-chain measured below, and reports that the subtokenizer's functional form by
-itself inflates cross-entropy against common tokenizers — a cost of factorising
-over positions rather than of the decomposition as such.
+becomes a set of parts, so a model can hold partial knowledge about it. Sixteen
+or so parts per token is not a flaw, it is just the price of binary over a large
+vocabulary. The cost is where the parts go: they become separate slots, and a
+single denoising step factorises over slots, so the correlation between them has
+to be recovered by iterating. That is the arpeggio — the notes are struck one
+after another because there is nowhere to strike them together.
+
+The chord is the alternative: one latent, one contraction, the joint over all
+the parts emitted at once and exactly normalised. What that is worth is
+measurable in this repo's own terms, because a chain at bond dimension 1 is
+precisely a fully factorised per-bit model. On the 80-step binary encoding it
+converges to 40.78 bits/word; the same chain at r=32 reaches 16.80. The joint is
+worth 23.98 bits/word, and that is the quantity an iterative scheme over the
+same slots has to buy back by taking more steps.
+
+(Read with care: v2's own numbers are known here only from its abstract. The
+factorisation gap above is measured on this repo's corpus and encoding, and is
+not a benchmark comparison against that paper.)
 
 This project asks whether the parts can stay inside the position. One hidden
 state, one contraction, the whole composite emitted correlated and exactly

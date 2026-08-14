@@ -22,9 +22,13 @@
   the only place to put them. v2 settles on binary encoding — the same
   decomposition as this repo's 80-step binary chain — plus index shuffling,
   and reports that the subtokenizer's functional form itself inflates
-  cross-entropy against common tokenizers. That inflation is a cost of
-  spreading the parts across positions and factorising over them; a chain
-  inside one position is the alternative being probed here.
+  cross-entropy against common tokenizers. The sixteen-fold part count is not
+  the objection — that is simply the price of binary over a large vocabulary.
+  The objection is that the parts land in separate slots which a single
+  denoising step factorises over, so their correlation must be bought back by
+  iterating. A chain inside one position emits that joint in one contraction
+  instead. Read from the abstract only; the full paper has not been read here,
+  and no number in this repo is a benchmark comparison against it.
 
 ## Cited from a discussion thread, arXiv IDs not yet confirmed
 
