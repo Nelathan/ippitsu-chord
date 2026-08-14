@@ -20,7 +20,11 @@ and confident conclusions have already been retracted twice (see LESSONS).
 MDM-Prime's real move was breaking the atom: a token stops being indivisible and
 becomes a set of parts, so a model can hold partial knowledge about it. The cost
 was that the parts had to become time — roughly 16 sequence positions per token —
-because the sequence was the only place to put them. That is the arpeggio.
+because the sequence was the only place to put them. That is the arpeggio. Its
+v2 settles on binary encoding, the same decomposition as the 80-step binary
+chain measured below, and reports that the subtokenizer's functional form by
+itself inflates cross-entropy against common tokenizers — a cost of factorising
+over positions rather than of the decomposition as such.
 
 This project asks whether the parts can stay inside the position. One hidden
 state, one contraction, the whole composite emitted correlated and exactly
@@ -101,11 +105,32 @@ a quarter delivered is a working channel and not yet a good one. These runs
 are on a language-balanced sample and are not comparable to the table above,
 where the corpus is 86% English and language is nearly uninformative.
 
-A right-canonical chain read from a c-dimensional entry is a POVM on that
-space — the string sum of psi psi^T is the identity, checked to 1e-16 — so
-Holevo caps the entry bond at log2(c) bits of context, half the exponent an
-interior cut of the same width gets. Passing ten bits of hidden state wants
-c ~ 1024. The cheap thing about this head is its denominator, not its input.
+Nothing in that experiment required generalisation, and the result must not be
+read as though it did. Eight one-hot contexts, each seen thousands of times in
+training, means the chain never met a context it had not already memorised —
+read uncharitably it is eight models sharing cores and differing only in which
+of eight boundary vectors is used. Whether the entry bond degrades gracefully
+across a continuous context space, which is the only thing that matters for a
+latent, is untested. It is the cheapest of the open questions to answer and
+the most likely to kill the design.
+
+The free denominator and the input bandwidth are the same property, traded
+against each other. A right-canonical chain read from a c-dimensional entry is
+a POVM on that space — the string sum of psi psi^T is the identity, checked to
+1e-16 — and Z = ||v||^2 holds for every v precisely because the distribution
+is linear in v v^T. That linearity is what invokes Holevo, which caps the
+entry bond at log2(c) bits of context. A softmax head has no such ceiling: it
+can be made arbitrarily peaked on any word from a small d, because its
+normaliser depends nonlinearly on the hidden state — and that dependence is
+exactly the vocabulary-sized sum this design refuses to pay. There is no
+arrangement that is both denominator-free and cheap on its input.
+
+So the entry width is set by an information budget rather than chosen, and it
+is exponential in the bits required: conveying k bits needs c >= 2^k. If
+predicting a word from context carries eight to ten bits, c lands between 256
+and 4096 — the same order as the model dimension, which is why the design
+wants c >= d and cannot economise below it. The cheap thing about this head is
+its denominator, not its input.
 
 Every earlier number — the retired German-list era, the invalidated runs, the
 measurements the project's first conclusions were drawn from — lives in
@@ -122,7 +147,14 @@ uv run python scripts/run.py rank      --words data/words.txt --epochs 12
 uv run python scripts/run.py depth     --words data/words.txt --r 8
 uv run python scripts/run.py lock-dof  --words data/words.txt --r 8
 uv run python scripts/run.py gauge     --words data/words.txt --r 32 --epochs 20
+uv run python scripts/run.py context-ceiling   --words data/words.txt
+uv run python scripts/run.py context-staircase --words data/words.txt --r 16 \
+    --sweeps 15 --entries 1,8 --control
 ```
+
+`context-ceiling` measures what the context is worth before any channel exists
+to be graded against it; `context-staircase` runs the conditioned chain and,
+with `--control`, the shuffled-context arm that attributes the gain.
 
 Runs take seconds to minutes at these sizes on a laptop CPU.
 
@@ -207,12 +239,26 @@ constraint, check whether it is a gauge you can impose afterwards for free —
 and treat every other claim of the form "X costs Y bits" as suspect of the
 same conflation until checked.
 
+Lesson 7 — a shortcut is a special case, and special cases expire. The sweep
+trainer's whole efficiency rested on Z = ||A_center||_F^2, which telescopes
+because left-canonical cores collapse against the identity entering from the
+boundary. Conditioning enters as v v^T instead, so the collapse fails the
+moment the entry bond widens — silently, and in whichever direction flatters
+the loss, which is Lesson 1 wearing a different coat. It was caught by asking
+what the derivation assumed rather than by a number looking wrong, which is
+the cheaper of the two ways to find it. The general form contracts the context
+Gram through the left-canonical sites and reduces to the old expression at
+c = 1, so the shortcut was recovered rather than replaced, and a test now
+asserts that the naive form really is wrong at c > 1. Before reusing an
+identity in a setting its derivation did not cover, re-derive it there.
+
 ## Layout
 
 ```
 src/ippitsu/ortho.py       retractions; polar, cayley, canonicality residual
 src/ippitsu/chain.py       FreeChain (explicit Z) and CanonicalChain (Z == 1)
 src/ippitsu/gauge.py       exact FreeChain -> CanonicalChain gauge transform
+src/ippitsu/sweep.py       DMRG-style sweep trainer; entry-bond conditioning
 src/ippitsu/data.py        word list -> symbol chains; legal bond-dim tapers
 src/ippitsu/baselines.py   n-gram floors and the word-unigram table
 src/ippitsu/optim.py       Aurora reconstruction (see REFERENCES)

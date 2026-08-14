@@ -120,6 +120,27 @@ used the broken retraction. The idea survives; the number does not. Re-measure
 the profile under the fixed retraction, then re-cut — or let two-site sweeps
 choose the taper directly, which is the same idea done principled.
 
+Q7 — Does the entry bond generalise across a continuous context, or only look
+up contexts it has memorised? Q3 used eight one-hot labels, each seen
+thousands of times, so nothing in it required generalisation at all; read
+uncharitably it trained eight models sharing cores. A latent is a point on a
+sphere that never repeats, so this is the question the design actually stands
+or falls on, and it is cheap: hold out contexts, or interpolate between two
+language vectors and ask whether the emitted distribution moves sensibly
+between the two prior shapes. Do this before anything that costs more.
+
+Q8 — How binding is the denominator/bandwidth trade? Z = ||v||^2 holds for
+every v only because the distribution is linear in v v^T, and that linearity
+is what invokes Holevo and caps the entry at log2(c) bits. A softmax escapes
+the cap by making its normaliser depend nonlinearly on the hidden state, which
+is precisely the vocabulary-sized sum being avoided here. So entry width is an
+information budget, exponential in the bits required: c >= 2^k. At eight to
+ten bits of context-to-word information that is c between 256 and 4096, the
+order of the model dimension. Worth measuring rather than assuming: how much
+context-to-word information a real head actually needs, and whether the chain
+approaches its log2(c) capacity or stalls well under it as the one measurement
+so far did.
+
 ## Leads not yet touched
 
 Learned bond dimension. Two-site sweeps optimise the merged tensor of two

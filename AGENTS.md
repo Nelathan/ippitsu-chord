@@ -21,9 +21,22 @@ Never report a likelihood without its canonicality residual or an explicit Z. A
 driven arbitrarily low by inflating amplitudes. `ippitsu.train.train` raises
 rather than train such a model; do not weaken that check.
 
-Run `uv run pytest -q` before and after touching `ortho.py`, `chain.py`, or
-`gauge.py`. The brute-force partition function and gauge-equivalence tests are
-the only checks that cannot be fooled.
+The mixed-gauge shortcut `Z = ||A_center||_F^2` is valid only for an
+unconditioned chain, entry width `c == 1`. With a context vector at the entry
+the telescoping enters as `v v^T` rather than the identity and the shortcut is
+wrong, silently and in the flattering direction; `sweep.py` contracts the
+context Gram instead. Any new gauge shortcut gets re-derived for the setting it
+is used in, not carried over.
+
+Run `uv run pytest -q` before and after touching `ortho.py`, `chain.py`,
+`gauge.py`, or `sweep.py`. The brute-force partition function, the POVM
+identity at the entry bond, and the gauge-equivalence tests are the only checks
+that cannot be fooled.
+
+A conditioned result needs its control. A wider entry bond is extra parameters
+as well as a channel, so report the shuffled-context arm at matched parameters
+alongside it, and read the gain against a ceiling measured before the channel
+existed, never against zero.
 
 Keep the floors in view: the n-grams, and on the frequency-weighted corpus the
 word-unigram table. A model beating them by a wide margin means suspect a bug
