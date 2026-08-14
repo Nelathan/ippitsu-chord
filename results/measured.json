@@ -1,132 +1,546 @@
 {
-  "_note": "Only entries with valid=true are reportable. Invalid entries are kept deliberately; see README LESSONS.",
-  "_setup": "German word list, words <=10 bytes, 60k train / 10k held-out, single CPU thread, Adam unless noted.",
-  "baselines_byte_alphabet": [
-    {"model": "unigram", "bits": 33.30, "valid": true},
-    {"model": "bigram",  "bits": 30.37, "valid": true},
-    {"model": "trigram", "bits": 30.31, "valid": true},
-    {"model": "4-gram",  "bits": 34.68, "valid": true, "note": "overfits under add-0.1 smoothing"}
-  ],
-  "free_chain_byte": [
-    {"r": 4,  "bits": 32.24, "params": 40968,   "epochs": 20, "valid": true},
-    {"r": 8,  "bits": 30.43, "params": 163856,  "epochs": 15, "valid": true},
-    {"r": 16, "bits": 29.67, "params": 655392,  "epochs": 12, "valid": true},
-    {"r": 32, "bits": 28.92, "params": 2621504, "epochs": 8,  "valid": true}
-  ],
-  "free_chain_bit_80step": [
-    {"r": 8,  "bits": 38.10, "epochs": 15, "valid": true, "cores": "nonnegative (== HMM with r states)"},
-    {"r": 16, "bits": 37.69, "epochs": 15, "valid": true, "cores": "nonnegative"},
-    {"r": 32, "bits": 35.10, "epochs": 6,  "valid": true, "cores": "born, not converged"},
-    {"r": 64, "bits": 36.15, "epochs": 3,  "valid": true, "cores": "born, matches r=32 epoch-for-epoch"}
-  ],
-  "canonical_byte_r8": [
-    {"retraction": "QR",            "bits": 41.51, "epochs": 3,  "residual": "1e-7 (brute-forced Z=1.0000001)", "valid": true},
-    {"retraction": "muon_quintic",  "bits": 30.21, "epochs": 5,  "residual": "~4e-1", "valid": false,
-     "why_invalid": "chain was never isometric, so Z != 1 and the loss rewarded inflating psi^2"},
-    {"retraction": "convergent_NS", "bits": 35.08, "epochs": 6,  "residual": "3.6e-7", "valid": true},
-    {"retraction": "convergent_NS", "bits": 32.45, "epochs": 20, "residual": "3.6e-7", "valid": true}
-  ],
-  "lock_dof_bit_80step_r8": [
-    {"lock": "full (St(2r,r), 1.5r^2 dof)", "bits": 37.99, "params": 9948, "epochs": 6, "residual": "2.4e-7", "valid": true},
-    {"lock": "cs (r^2 dof)",                "bits": 48.20, "params": 5020, "epochs": 6, "residual": "5.4e-7", "valid": true}
-  ],
-  "taper_byte": [
-    {"profile": "uniform r=16", "bits": 32.34, "params": 594000, "valid": false},
-    {"profile": "tapered",      "bits": 32.36, "params": 319000, "valid": false,
-     "why_invalid": "built on muon_quintic retraction; needs re-running with convergent_NS"}
-  ],
-  "effective_rank_byte_r8": {
-    "convergent_NS_20ep": [4.19, 4.18, 4.17, 3.47, 4.16, 4.82, 5.09, 4.04, 2.54],
-    "note": "participation ratio of state singular values per position, out of r=8"
+ "_note": "Only entries with valid=true are reportable. Invalid entries are kept deliberately; see README LESSONS.",
+ "_setup": "German word list, words <=10 bytes, 60k train / 10k held-out, single CPU thread, Adam unless noted.",
+ "baselines_byte_alphabet": [
+  {
+   "model": "unigram",
+   "bits": 33.3,
+   "valid": true
   },
-
-  "_setup_mixed_corpus": "Everything below is measured on the replacement corpus (data/words.txt: frequency-weighted Germanic+Romance mix from UncheatableEval-2026-07, see data/PROVENANCE.json), 60k train / 10k held-out occurrences, seed 0, multi-threaded CPU. NOT comparable to any entry above: the old list was deduplicated word types, this one keeps natural word frequency, which changes what bits/word measures.",
-  "baselines_mixed_corpus": [
-    {"model": "byte unigram",  "bits": 29.64, "valid": true},
-    {"model": "byte bigram",   "bits": 19.30, "valid": true},
-    {"model": "byte trigram",  "bits": 16.99, "valid": true},
-    {"model": "byte 4-gram",   "bits": 16.36, "valid": true},
-    {"model": "word-unigram table", "bits": 14.29, "valid": true,
-     "note": "train-set word-frequency lookup, escape 0.01 to byte bigram for the unseen 15%. On a frequency-weighted corpus THIS is the floor that matters; the byte n-grams are not. No chain below beats it yet."}
-  ],
-  "rank_mixed_corpus": [
-    {"r": 4,  "model": "canonical", "final_bits": 19.72, "best_bits": 19.15, "best_epoch": 11, "residual": "1.0e-6", "params": 37892,   "valid": true},
-    {"r": 4,  "model": "free",      "final_bits": 19.48, "best_bits": 18.88, "best_epoch": 8,  "params": 40968,   "valid": true},
-    {"r": 8,  "model": "canonical", "final_bits": 18.39, "best_bits": 17.93, "best_epoch": 15, "residual": "1.2e-6", "params": 149512,  "valid": true},
-    {"r": 8,  "model": "free",      "final_bits": 17.79, "best_bits": 17.56, "best_epoch": 9,  "params": 163856,  "valid": true},
-    {"r": 16, "model": "canonical", "final_bits": 16.78, "best_bits": 16.78, "best_epoch": 21, "residual": "2.9e-6", "params": 593936,  "valid": true},
-    {"r": 16, "model": "free",      "final_bits": 16.57, "best_bits": 16.47, "best_epoch": 13, "params": 655392,  "valid": true},
-    {"r": 32, "model": "canonical", "final_bits": 16.13, "best_bits": 16.13, "best_epoch": 22, "residual": "3.5e-6", "params": 2367520, "valid": true},
-    {"r": 32, "model": "free",      "final_bits": 15.47, "best_bits": 15.47, "best_epoch": 18, "params": 2621504, "valid": true},
-    {"_note": "25 epochs each, matched, Adam + cosine schedule. Small-r runs overfit within budget (test bits rise after best_epoch), so best_bits is the fair comparison point. The canonical-vs-free gap here (~0.3 bits at r<=16, 0.66 at r=32) measures RETRACTION-SGD, not canonical form -- see gauge_mixed_corpus."}
-  ],
-  "depth_mixed_corpus": [
-    {"alphabet": 2, "depth": 80, "r": 8,  "optimiser": "adam_e2e", "bits": 19.30, "params": 10256,  "epochs": 15, "valid": true},
-    {"alphabet": 2, "depth": 80, "r": 8,  "optimiser": "sweep",    "bits": 19.66, "params": 9640,   "sweeps": 15, "residual": "2.4e-7", "valid": true,
-     "note": "r=8 sits at the Born-bound floor of the measured peak cut MI (5.84 bits at cut 21), so this point is rank-starved by design"},
-    {"alphabet": 2, "depth": 80, "r": 32, "optimiser": "adam_e2e", "bits": 18.82, "params": 163904, "epochs": 15, "valid": true},
-    {"alphabet": 2, "depth": 80, "r": 32, "optimiser": "sweep",    "bits": 16.80, "params": 146088, "sweeps": 15, "residual": "3.6e-7", "valid": true,
-     "note": "still descending at budget (16.95 -> 16.80 over last 5 sweeps)"},
-    {"alphabet": 4,  "depth": 40, "r": 32, "optimiser": "adam_e2e", "bits": 17.62, "params": 148544, "epochs": 15, "valid": true},
-    {"alphabet": 4,  "depth": 40, "r": 32, "optimiser": "sweep",    "bits": 16.67, "params": 143904, "sweeps": 15, "residual": "6.0e-7", "valid": true,
-     "note": "best at the matched ~150k budget; still descending"},
-    {"alphabet": 16, "depth": 20, "r": 16, "optimiser": "adam_e2e", "bits": 17.11, "params": 76832,  "epochs": 15, "valid": true},
-    {"alphabet": 16, "depth": 20, "r": 16, "optimiser": "sweep",    "bits": 17.49, "params": 74240,  "sweeps": 15, "residual": "6.0e-7", "valid": true},
-    {"alphabet": 16, "depth": 20, "r": 32, "optimiser": "adam_e2e", "bits": 16.44, "params": 296992, "epochs": 15, "valid": true},
-    {"alphabet": 16, "depth": 20, "r": 32, "optimiser": "sweep",    "bits": 16.27, "params": 279040, "sweeps": 15, "residual": "1.2e-6", "valid": true,
-     "note": "beats byte r=16 (16.47) at half its parameters"},
-    {"_note": "The depth verdict at matched ~150k parameters (byte r=8 = 17.56): under sweep training the frontier is dibit 16.67 < binary 16.80 < byte 17.56 -- finer granularity is more parameter-efficient, mild peak at dibit, ordering between dibit and binary not settled (both still descending at 15 sweeps). The E2E-Adam-vs-sweep gap is a clean function of depth: 2.0 bits at L=80, 0.95 at L=40, ~0 at L=20 and L=10. The old 'depth costs more than width' reading was an optimiser artifact compounded by HMM (nonnegative) cores in the old-era r=8/16 binary entries; local updates are what depth needed."}
-  ],
-  "entry_bond_povm_check": {
-    "claim": "a right-canonical chain read from a c-dimensional entry bond satisfies sum_x psi_x psi_x^T = I_c over all V^L strings, making the emitted distribution a POVM on R^c and Z = ||v||^2 for boundary vector v",
-    "max_abs_error": {"c=4,V=2,L=5": 4.4e-16, "c=8,V=2,L=7": 6.7e-16,
-                      "c=3,V=4,L=3": 4.4e-16, "c=16,V=2,L=9": 2.1e-15},
-    "valid": true,
-    "note": "brute-forced over all strings, float64. This is the premise behind the Holevo ceiling of log2(c) bits of context through the entry bond (PLAN Q3); it is checked rather than argued. Becomes a proper test in tests/ once SweepChain supports c > 1 -- the taper currently opens at d_0 = 1."
+  {
+   "model": "bigram",
+   "bits": 30.37,
+   "valid": true
   },
-  "context_ceiling_language": [
-    {"regime": "natural", "plugin_mi_bits": 0.830, "pooled_table_bits": 14.287,
-     "per_language_table_bits": 13.840, "table_gain_bits": 0.447, "valid": true,
-     "note": "the corpus as built is 86% English (en=2108625 of 2453520 occurrences), so a 60k sample carries only 557 German and 247 Dutch words. Language is nearly constant and therefore nearly uninformative. The pooled 14.287 reproduces the recorded 14.29 baseline, which checks the harness."},
-    {"regime": "balanced", "plugin_mi_bits": 2.616, "pooled_table_bits": 16.821,
-     "per_language_table_bits": 14.966, "table_gain_bits": 1.855, "valid": true,
-     "note": "equal occurrences per language (7.5k each, limited by nl=9158 in the full corpus). Pooled bits are higher than natural because eight vocabularies share one 60k budget. The realizable budget for PLAN Q3 is bracketed: the per-language table gain 1.855 is a LOWER bound (each conditional table trains on 7.5k words against the pooled table's 60k, so it is data-starved), the plug-in MI 2.616 an UPPER bound (plug-in MI is biased upward at this type-to-sample ratio). A conditioning channel is to be read against that bracket, not against zero."},
-    {"_note": "Measured before any conditioned chain exists, deliberately: this is the ceiling any conditioning channel could deliver, fixed in advance so the chain result cannot be graded against a moving target. Q3 experiments run in the balanced regime; the natural regime leaves too little signal to distinguish a broken channel from an absent one."}
+  {
+   "model": "trigram",
+   "bits": 30.31,
+   "valid": true
+  },
+  {
+   "model": "4-gram",
+   "bits": 34.68,
+   "valid": true,
+   "note": "overfits under add-0.1 smoothing"
+  }
+ ],
+ "free_chain_byte": [
+  {
+   "r": 4,
+   "bits": 32.24,
+   "params": 40968,
+   "epochs": 20,
+   "valid": true
+  },
+  {
+   "r": 8,
+   "bits": 30.43,
+   "params": 163856,
+   "epochs": 15,
+   "valid": true
+  },
+  {
+   "r": 16,
+   "bits": 29.67,
+   "params": 655392,
+   "epochs": 12,
+   "valid": true
+  },
+  {
+   "r": 32,
+   "bits": 28.92,
+   "params": 2621504,
+   "epochs": 8,
+   "valid": true
+  }
+ ],
+ "free_chain_bit_80step": [
+  {
+   "r": 8,
+   "bits": 38.1,
+   "epochs": 15,
+   "valid": true,
+   "cores": "nonnegative (== HMM with r states)"
+  },
+  {
+   "r": 16,
+   "bits": 37.69,
+   "epochs": 15,
+   "valid": true,
+   "cores": "nonnegative"
+  },
+  {
+   "r": 32,
+   "bits": 35.1,
+   "epochs": 6,
+   "valid": true,
+   "cores": "born, not converged"
+  },
+  {
+   "r": 64,
+   "bits": 36.15,
+   "epochs": 3,
+   "valid": true,
+   "cores": "born, matches r=32 epoch-for-epoch"
+  }
+ ],
+ "canonical_byte_r8": [
+  {
+   "retraction": "QR",
+   "bits": 41.51,
+   "epochs": 3,
+   "residual": "1e-7 (brute-forced Z=1.0000001)",
+   "valid": true
+  },
+  {
+   "retraction": "muon_quintic",
+   "bits": 30.21,
+   "epochs": 5,
+   "residual": "~4e-1",
+   "valid": false,
+   "why_invalid": "chain was never isometric, so Z != 1 and the loss rewarded inflating psi^2"
+  },
+  {
+   "retraction": "convergent_NS",
+   "bits": 35.08,
+   "epochs": 6,
+   "residual": "3.6e-7",
+   "valid": true
+  },
+  {
+   "retraction": "convergent_NS",
+   "bits": 32.45,
+   "epochs": 20,
+   "residual": "3.6e-7",
+   "valid": true
+  }
+ ],
+ "lock_dof_bit_80step_r8": [
+  {
+   "lock": "full (St(2r,r), 1.5r^2 dof)",
+   "bits": 37.99,
+   "params": 9948,
+   "epochs": 6,
+   "residual": "2.4e-7",
+   "valid": true
+  },
+  {
+   "lock": "cs (r^2 dof)",
+   "bits": 48.2,
+   "params": 5020,
+   "epochs": 6,
+   "residual": "5.4e-7",
+   "valid": true
+  }
+ ],
+ "taper_byte": [
+  {
+   "profile": "uniform r=16",
+   "bits": 32.34,
+   "params": 594000,
+   "valid": false
+  },
+  {
+   "profile": "tapered",
+   "bits": 32.36,
+   "params": 319000,
+   "valid": false,
+   "why_invalid": "built on muon_quintic retraction; needs re-running with convergent_NS"
+  }
+ ],
+ "effective_rank_byte_r8": {
+  "convergent_NS_20ep": [
+   4.19,
+   4.18,
+   4.17,
+   3.47,
+   4.16,
+   4.82,
+   5.09,
+   4.04,
+   2.54
   ],
-  "q7_q9_token_head_on_frozen_latents": [
-    {"model": "LiquidAI/LFM2.5-230M-Base own softmax head", "bits_per_token": 4.834,
-     "head_params": 67108864, "valid": true,
-     "note": "frozen, never trained on this corpus. A contender, not a ceiling: the chain fits this corpus and the LM does not, so beating it would not by itself say anything about the denominator."},
-    {"model": "token unigram table (add-0.1)", "bits_per_token": 11.925, "valid": true,
-     "note": "the floor that matters here. Any chain below this is not yet reportable as a conditioning result."},
-    {"model": "chain, unconditioned", "entry": 1, "r": 256, "bits_per_token": 12.941,
-     "best_bits": 12.821, "best_sweep": 6, "params": 174080, "residual": "9.5e-07", "valid": true,
-     "note": "overfits after sweep 6 and never reaches the unigram floor"},
-    {"model": "chain, conditioned on frozen LM latent", "entry": 1024, "r": 256,
-     "bits_per_token": 11.419, "gain_vs_unconditioned": 1.522, "params": 2179072,
-     "param_ratio_vs_softmax": 30.8, "residual": "1.1e-06", "sweeps": 14, "valid": true,
-     "note": "still descending at budget (11.92 -> 11.42 over the last 7 sweeps)"},
-    {"_note": "PLAN Q7 answered: the entry bond generalises across a continuous context. The context here is a 1024-dim hidden state of a frozen LM, rotated by a train-set PCA and normalised -- it never repeats, and every held-out latent comes from a document the split never showed the chain. It buys 1.522 bits over the unconditioned chain and carries it past the token-unigram floor, so this is not the eight-memorised-columns result of q3_entry_bond_conditioning. Target is the next token as 16 bits (vocab 65536 = 2^16), which removes the word-vs-subword ambiguity: the latent is asked for exactly what it was trained to predict.\n\nWhat it is NOT. 11.419 against the LM's own 4.834 is not competitive; the chain extracts roughly 1.5 of the ~7 bits the latent carries about the token. Nothing here supports a claim about the denominator beyond parameter count (2.18M vs 67.1M, 31x).\n\nTwo things had to be fixed to get a readable number, and both are recorded because either would have been mistaken for a result. Raw BPE ids are arbitrary integers whose bit patterns carry no structure a low-rank chain can use; relabelling tokens by train-set frequency rank (a bijection, so information-preserving) is what let conditioning help at all -- it is MDM-Prime-v2's index shuffling and PLAN's 'Ordering' lead by another name. And representing an arbitrary distribution over 16 bits needs bond dimension 256 at the middle cut, so r=32 and r=64 were rank-starved by construction and sat below the unigram floor; at those ranks a wider entry made things monotonically WORSE, which read as 'conditioning hurts' and was actually 'the chain cannot fit the marginal yet'.\n\nCorners cut, deliberately: 220 documents truncated to 256 tokens rather than windowed, 56035 positions with 10174 held out by document, single seed, no convergence run."}
-  ],
-  "factorization_floor_binary": [
-    {"alphabet": 2, "depth": 80, "r": 1, "optimiser": "sweep", "bits": 40.778,
-     "sweeps": 8, "residual": "1.2e-07", "valid": true,
-     "note": "r=1 is exactly the fully factorised per-bit model: no bond, a product of independent marginals. Converged (flat from sweep 6). This is what a decoder that cannot represent correlation within the chunk achieves in one shot, and it is worse even than the byte unigram (29.64) because independent bits cannot express byte structure."},
-    {"_note": "Against the r=32 sweep-trained binary chain at 16.80, the joint is worth 23.98 bits/word over full factorisation on the same encoding and split. This measures this repo's own models on this repo's corpus and is NOT a comparison against MDM-Prime, which models a joint over its sub-tokens too (by enumerating C logits per position) rather than factorising -- see REFERENCES. It is the honest scale for reading the Q3 conditioning gain of 0.458 bits: the within-chunk joint is worth roughly fifty times what the context channel has so far delivered."}
-  ],
-  "q3_entry_bond_conditioning": [
-    {"entry": 1, "context": "none", "bits": 19.924, "residual": "2.2e-05", "valid": true,
-     "note": "unconditioned control, balanced split, byte alphabet L=10 r=16, 15 sweeps"},
-    {"entry": 8, "context": "language one-hot", "bits": 19.466, "gain_vs_unconditioned": 0.458,
-     "residual": "2.2e-05", "valid": true},
-    {"entry": 8, "context": "language one-hot, SHUFFLED", "bits": 21.017,
-     "gain_vs_unconditioned": -1.093, "residual": "2.2e-05", "valid": true,
-     "note": "the falsifying control: identical architecture and parameter count, context destroyed by permutation. It does not merely fail to help, it costs 1.09 bits against the unconditioned chain -- a wider entry bond spent on noise is worse than no entry bond at all. So the +0.458 is attributable to the context and not to the extra parameters in the widened first core."},
-    {"_note": "PLAN Q3 answered in sign: context does reach the chain through the entry bond, with Z = 1 preserved exactly (residual 2.2e-05) and no learned interface anywhere -- at c=8 the one-hot language code IS the boundary vector. Magnitude is another matter: 0.458 bits delivered against the 1.86-2.62 bit budget measured in context_ceiling_language, so roughly a quarter of what is there, and far under the log2(8)=3 bit Holevo cap. Not converged (both arms still descending at 15 sweeps) and the chain itself is weak here (19.92 against a 16.82 word table on the same split), so the shortfall is not yet separable into channel inadequacy versus a chain that has not learned the prior well enough to tilt. Run-to-run spread from multithreaded reduction order is about 0.12 bits, measured by repeating the c=1 arm; the effect is roughly four times that, which is comfortable but not overwhelming."}
-  ],
-  "gauge_mixed_corpus": [
-    {"r": 8,  "epochs": 12, "free_bits": 18.1965, "canonicalized_bits": 18.1965, "residual": "2.8e-6", "valid": true},
-    {"r": 32, "epochs": 20, "free_bits": 15.5758, "canonicalized_bits": 15.5758, "residual": "6.5e-6", "valid": true},
-    {"_note": "gauge.py: exact right-canonicalization of a trained FreeChain (eigh symmetric square roots, no retraining). Bits identical to ~1e-5, Z = 1 by residual. This retracts the reading that canonical form 'costs' bits: the entire measured canonical-vs-free gap, here and in canonical_byte_r8 above, was the difficulty of TRAINING on the Stiefel manifold with retraction-SGD, not a representational cost. PLAN Q1 is closed by this."}
-  ]
+  "note": "participation ratio of state singular values per position, out of r=8"
+ },
+ "_setup_mixed_corpus": "Everything below is measured on the replacement corpus (data/words.txt: frequency-weighted Germanic+Romance mix from UncheatableEval-2026-07, see data/PROVENANCE.json), 60k train / 10k held-out occurrences, seed 0, multi-threaded CPU. NOT comparable to any entry above: the old list was deduplicated word types, this one keeps natural word frequency, which changes what bits/word measures.",
+ "baselines_mixed_corpus": [
+  {
+   "model": "byte unigram",
+   "bits": 29.64,
+   "valid": true
+  },
+  {
+   "model": "byte bigram",
+   "bits": 19.3,
+   "valid": true
+  },
+  {
+   "model": "byte trigram",
+   "bits": 16.99,
+   "valid": true
+  },
+  {
+   "model": "byte 4-gram",
+   "bits": 16.36,
+   "valid": true
+  },
+  {
+   "model": "word-unigram table",
+   "bits": 14.29,
+   "valid": true,
+   "note": "train-set word-frequency lookup, escape 0.01 to byte bigram for the unseen 15%. On a frequency-weighted corpus THIS is the floor that matters; the byte n-grams are not. No chain below beats it yet."
+  }
+ ],
+ "rank_mixed_corpus": [
+  {
+   "r": 4,
+   "model": "canonical",
+   "final_bits": 19.72,
+   "best_bits": 19.15,
+   "best_epoch": 11,
+   "residual": "1.0e-6",
+   "params": 37892,
+   "valid": true
+  },
+  {
+   "r": 4,
+   "model": "free",
+   "final_bits": 19.48,
+   "best_bits": 18.88,
+   "best_epoch": 8,
+   "params": 40968,
+   "valid": true
+  },
+  {
+   "r": 8,
+   "model": "canonical",
+   "final_bits": 18.39,
+   "best_bits": 17.93,
+   "best_epoch": 15,
+   "residual": "1.2e-6",
+   "params": 149512,
+   "valid": true
+  },
+  {
+   "r": 8,
+   "model": "free",
+   "final_bits": 17.79,
+   "best_bits": 17.56,
+   "best_epoch": 9,
+   "params": 163856,
+   "valid": true
+  },
+  {
+   "r": 16,
+   "model": "canonical",
+   "final_bits": 16.78,
+   "best_bits": 16.78,
+   "best_epoch": 21,
+   "residual": "2.9e-6",
+   "params": 593936,
+   "valid": true
+  },
+  {
+   "r": 16,
+   "model": "free",
+   "final_bits": 16.57,
+   "best_bits": 16.47,
+   "best_epoch": 13,
+   "params": 655392,
+   "valid": true
+  },
+  {
+   "r": 32,
+   "model": "canonical",
+   "final_bits": 16.13,
+   "best_bits": 16.13,
+   "best_epoch": 22,
+   "residual": "3.5e-6",
+   "params": 2367520,
+   "valid": true
+  },
+  {
+   "r": 32,
+   "model": "free",
+   "final_bits": 15.47,
+   "best_bits": 15.47,
+   "best_epoch": 18,
+   "params": 2621504,
+   "valid": true
+  },
+  {
+   "_note": "25 epochs each, matched, Adam + cosine schedule. Small-r runs overfit within budget (test bits rise after best_epoch), so best_bits is the fair comparison point. The canonical-vs-free gap here (~0.3 bits at r<=16, 0.66 at r=32) measures RETRACTION-SGD, not canonical form -- see gauge_mixed_corpus."
+  }
+ ],
+ "depth_mixed_corpus": [
+  {
+   "alphabet": 2,
+   "depth": 80,
+   "r": 8,
+   "optimiser": "adam_e2e",
+   "bits": 19.3,
+   "params": 10256,
+   "epochs": 15,
+   "valid": true
+  },
+  {
+   "alphabet": 2,
+   "depth": 80,
+   "r": 8,
+   "optimiser": "sweep",
+   "bits": 19.66,
+   "params": 9640,
+   "sweeps": 15,
+   "residual": "2.4e-7",
+   "valid": true,
+   "note": "r=8 sits at the Born-bound floor of the measured peak cut MI (5.84 bits at cut 21), so this point is rank-starved by design"
+  },
+  {
+   "alphabet": 2,
+   "depth": 80,
+   "r": 32,
+   "optimiser": "adam_e2e",
+   "bits": 18.82,
+   "params": 163904,
+   "epochs": 15,
+   "valid": true
+  },
+  {
+   "alphabet": 2,
+   "depth": 80,
+   "r": 32,
+   "optimiser": "sweep",
+   "bits": 16.8,
+   "params": 146088,
+   "sweeps": 15,
+   "residual": "3.6e-7",
+   "valid": true,
+   "note": "still descending at budget (16.95 -> 16.80 over last 5 sweeps)"
+  },
+  {
+   "alphabet": 4,
+   "depth": 40,
+   "r": 32,
+   "optimiser": "adam_e2e",
+   "bits": 17.62,
+   "params": 148544,
+   "epochs": 15,
+   "valid": true
+  },
+  {
+   "alphabet": 4,
+   "depth": 40,
+   "r": 32,
+   "optimiser": "sweep",
+   "bits": 16.67,
+   "params": 143904,
+   "sweeps": 15,
+   "residual": "6.0e-7",
+   "valid": true,
+   "note": "best at the matched ~150k budget; still descending"
+  },
+  {
+   "alphabet": 16,
+   "depth": 20,
+   "r": 16,
+   "optimiser": "adam_e2e",
+   "bits": 17.11,
+   "params": 76832,
+   "epochs": 15,
+   "valid": true
+  },
+  {
+   "alphabet": 16,
+   "depth": 20,
+   "r": 16,
+   "optimiser": "sweep",
+   "bits": 17.49,
+   "params": 74240,
+   "sweeps": 15,
+   "residual": "6.0e-7",
+   "valid": true
+  },
+  {
+   "alphabet": 16,
+   "depth": 20,
+   "r": 32,
+   "optimiser": "adam_e2e",
+   "bits": 16.44,
+   "params": 296992,
+   "epochs": 15,
+   "valid": true
+  },
+  {
+   "alphabet": 16,
+   "depth": 20,
+   "r": 32,
+   "optimiser": "sweep",
+   "bits": 16.27,
+   "params": 279040,
+   "sweeps": 15,
+   "residual": "1.2e-6",
+   "valid": true,
+   "note": "beats byte r=16 (16.47) at half its parameters"
+  },
+  {
+   "_note": "The depth verdict at matched ~150k parameters (byte r=8 = 17.56): under sweep training the frontier is dibit 16.67 < binary 16.80 < byte 17.56 -- finer granularity is more parameter-efficient, mild peak at dibit, ordering between dibit and binary not settled (both still descending at 15 sweeps). The E2E-Adam-vs-sweep gap is a clean function of depth: 2.0 bits at L=80, 0.95 at L=40, ~0 at L=20 and L=10. The old 'depth costs more than width' reading was an optimiser artifact compounded by HMM (nonnegative) cores in the old-era r=8/16 binary entries; local updates are what depth needed."
+  }
+ ],
+ "entry_bond_povm_check": {
+  "claim": "a right-canonical chain read from a c-dimensional entry bond satisfies sum_x psi_x psi_x^T = I_c over all V^L strings, making the emitted distribution a POVM on R^c and Z = ||v||^2 for boundary vector v",
+  "max_abs_error": {
+   "c=4,V=2,L=5": 4.4e-16,
+   "c=8,V=2,L=7": 6.7e-16,
+   "c=3,V=4,L=3": 4.4e-16,
+   "c=16,V=2,L=9": 2.1e-15
+  },
+  "valid": true,
+  "note": "brute-forced over all strings, float64. This is the premise behind the Holevo ceiling of log2(c) bits of context through the entry bond (PLAN Q3); it is checked rather than argued. Becomes a proper test in tests/ once SweepChain supports c > 1 -- the taper currently opens at d_0 = 1."
+ },
+ "context_ceiling_language": [
+  {
+   "regime": "natural",
+   "plugin_mi_bits": 0.83,
+   "pooled_table_bits": 14.287,
+   "per_language_table_bits": 13.84,
+   "table_gain_bits": 0.447,
+   "valid": true,
+   "note": "the corpus as built is 86% English (en=2108625 of 2453520 occurrences), so a 60k sample carries only 557 German and 247 Dutch words. Language is nearly constant and therefore nearly uninformative. The pooled 14.287 reproduces the recorded 14.29 baseline, which checks the harness."
+  },
+  {
+   "regime": "balanced",
+   "plugin_mi_bits": 2.616,
+   "pooled_table_bits": 16.821,
+   "per_language_table_bits": 14.966,
+   "table_gain_bits": 1.855,
+   "valid": true,
+   "note": "equal occurrences per language (7.5k each, limited by nl=9158 in the full corpus). Pooled bits are higher than natural because eight vocabularies share one 60k budget. The realizable budget for PLAN Q3 is bracketed: the per-language table gain 1.855 is a LOWER bound (each conditional table trains on 7.5k words against the pooled table's 60k, so it is data-starved), the plug-in MI 2.616 an UPPER bound (plug-in MI is biased upward at this type-to-sample ratio). A conditioning channel is to be read against that bracket, not against zero."
+  },
+  {
+   "_note": "Measured before any conditioned chain exists, deliberately: this is the ceiling any conditioning channel could deliver, fixed in advance so the chain result cannot be graded against a moving target. Q3 experiments run in the balanced regime; the natural regime leaves too little signal to distinguish a broken channel from an absent one."
+  }
+ ],
+ "q7_q9_token_head_on_frozen_latents": [
+  {
+   "model": "LiquidAI/LFM2.5-230M-Base own softmax head",
+   "bits_per_token": 4.834,
+   "head_params": 67108864,
+   "valid": true,
+   "note": "frozen, never trained on this corpus. A contender, not a ceiling: the chain fits this corpus and the LM does not, so beating it would not by itself say anything about the denominator."
+  },
+  {
+   "model": "token unigram table (add-0.1)",
+   "bits_per_token": 11.925,
+   "valid": true,
+   "note": "the floor that matters here. Any chain below this is not yet reportable as a conditioning result."
+  },
+  {
+   "model": "chain, unconditioned",
+   "entry": 1,
+   "r": 256,
+   "bits_per_token": 12.941,
+   "best_bits": 12.821,
+   "best_sweep": 6,
+   "params": 174080,
+   "residual": "9.5e-07",
+   "valid": true,
+   "note": "overfits after sweep 6 and never reaches the unigram floor"
+  },
+  {
+   "model": "chain, conditioned on frozen LM latent",
+   "entry": 1024,
+   "r": 256,
+   "bits_per_token": 11.419,
+   "gain_vs_unconditioned": 1.522,
+   "params": 2179072,
+   "param_ratio_vs_softmax": 30.8,
+   "residual": "1.1e-06",
+   "sweeps": 14,
+   "valid": true,
+   "note": "still descending at budget (11.92 -> 11.42 over the last 7 sweeps)"
+  },
+  {
+   "model": "chain, conditioned on RAW frozen LM latent",
+   "entry": 1024,
+   "r": 256,
+   "bits_per_token": 10.87,
+   "gain_vs_unconditioned": 2.071,
+   "params": 2179072,
+   "param_ratio_vs_softmax": 30.8,
+   "residual": "1.1e-06",
+   "sweeps": 14,
+   "valid": true,
+   "note": "no centring, no PCA -- the latent normalised and nothing else. Beats the centred+PCA arm by 0.549 bits. A fixed rotation is absorbable into the first core, so PCA at c=d was a no-op up to reparameterisation; centring is affine and is NOT absorbable, and removing the dominant common direction of an LLM latent before projecting to the sphere destroys information. Preprocessing a context vector needs the same scrutiny as a gauge shortcut: check whether the model could have undone it."
+  },
+  {
+   "_note": "PLAN Q7 answered: the entry bond generalises across a continuous context. The context here is a 1024-dim hidden state of a frozen LM, rotated by a train-set PCA and normalised -- it never repeats, and every held-out latent comes from a document the split never showed the chain. It buys 1.522 bits over the unconditioned chain and carries it past the token-unigram floor, so this is not the eight-memorised-columns result of q3_entry_bond_conditioning. Target is the next token as 16 bits (vocab 65536 = 2^16), which removes the word-vs-subword ambiguity: the latent is asked for exactly what it was trained to predict.\n\nWhat it is NOT. 11.419 against the LM's own 4.834 is not competitive; the chain extracts roughly 1.5 of the ~7 bits the latent carries about the token. Nothing here supports a claim about the denominator beyond parameter count (2.18M vs 67.1M, 31x).\n\nTwo things had to be fixed to get a readable number, and both are recorded because either would have been mistaken for a result. Raw BPE ids are arbitrary integers whose bit patterns carry no structure a low-rank chain can use; relabelling tokens by train-set frequency rank (a bijection, so information-preserving) is what let conditioning help at all -- it is MDM-Prime-v2's index shuffling and PLAN's 'Ordering' lead by another name. And representing an arbitrary distribution over 16 bits needs bond dimension 256 at the middle cut, so r=32 and r=64 were rank-starved by construction and sat below the unigram floor; at those ranks a wider entry made things monotonically WORSE, which read as 'conditioning hurts' and was actually 'the chain cannot fit the marginal yet'.\n\nCorners cut, deliberately: 220 documents truncated to 256 tokens rather than windowed, 56035 positions with 10174 held out by document, single seed, no convergence run."
+  }
+ ],
+ "factorization_floor_binary": [
+  {
+   "alphabet": 2,
+   "depth": 80,
+   "r": 1,
+   "optimiser": "sweep",
+   "bits": 40.778,
+   "sweeps": 8,
+   "residual": "1.2e-07",
+   "valid": true,
+   "note": "r=1 is exactly the fully factorised per-bit model: no bond, a product of independent marginals. Converged (flat from sweep 6). This is what a decoder that cannot represent correlation within the chunk achieves in one shot, and it is worse even than the byte unigram (29.64) because independent bits cannot express byte structure."
+  },
+  {
+   "_note": "Against the r=32 sweep-trained binary chain at 16.80, the joint is worth 23.98 bits/word over full factorisation on the same encoding and split. This measures this repo's own models on this repo's corpus and is NOT a comparison against MDM-Prime, which models a joint over its sub-tokens too (by enumerating C logits per position) rather than factorising -- see REFERENCES. It is the honest scale for reading the Q3 conditioning gain of 0.458 bits: the within-chunk joint is worth roughly fifty times what the context channel has so far delivered."
+  }
+ ],
+ "q3_entry_bond_conditioning": [
+  {
+   "entry": 1,
+   "context": "none",
+   "bits": 19.924,
+   "residual": "2.2e-05",
+   "valid": true,
+   "note": "unconditioned control, balanced split, byte alphabet L=10 r=16, 15 sweeps"
+  },
+  {
+   "entry": 8,
+   "context": "language one-hot",
+   "bits": 19.466,
+   "gain_vs_unconditioned": 0.458,
+   "residual": "2.2e-05",
+   "valid": true
+  },
+  {
+   "entry": 8,
+   "context": "language one-hot, SHUFFLED",
+   "bits": 21.017,
+   "gain_vs_unconditioned": -1.093,
+   "residual": "2.2e-05",
+   "valid": true,
+   "note": "the falsifying control: identical architecture and parameter count, context destroyed by permutation. It does not merely fail to help, it costs 1.09 bits against the unconditioned chain -- a wider entry bond spent on noise is worse than no entry bond at all. So the +0.458 is attributable to the context and not to the extra parameters in the widened first core."
+  },
+  {
+   "_note": "PLAN Q3 answered in sign: context does reach the chain through the entry bond, with Z = 1 preserved exactly (residual 2.2e-05) and no learned interface anywhere -- at c=8 the one-hot language code IS the boundary vector. Magnitude is another matter: 0.458 bits delivered against the 1.86-2.62 bit budget measured in context_ceiling_language, so roughly a quarter of what is there, and far under the log2(8)=3 bit Holevo cap. Not converged (both arms still descending at 15 sweeps) and the chain itself is weak here (19.92 against a 16.82 word table on the same split), so the shortfall is not yet separable into channel inadequacy versus a chain that has not learned the prior well enough to tilt. Run-to-run spread from multithreaded reduction order is about 0.12 bits, measured by repeating the c=1 arm; the effect is roughly four times that, which is comfortable but not overwhelming."
+  }
+ ],
+ "gauge_mixed_corpus": [
+  {
+   "r": 8,
+   "epochs": 12,
+   "free_bits": 18.1965,
+   "canonicalized_bits": 18.1965,
+   "residual": "2.8e-6",
+   "valid": true
+  },
+  {
+   "r": 32,
+   "epochs": 20,
+   "free_bits": 15.5758,
+   "canonicalized_bits": 15.5758,
+   "residual": "6.5e-6",
+   "valid": true
+  },
+  {
+   "_note": "gauge.py: exact right-canonicalization of a trained FreeChain (eigh symmetric square roots, no retraining). Bits identical to ~1e-5, Z = 1 by residual. This retracts the reading that canonical form 'costs' bits: the entire measured canonical-vs-free gap, here and in canonical_byte_r8 above, was the difficulty of TRAINING on the Stiefel manifold with retraction-SGD, not a representational cost. PLAN Q1 is closed by this."
+  }
+ ]
 }

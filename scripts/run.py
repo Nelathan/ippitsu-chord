@@ -314,8 +314,15 @@ def token_head(args):
     print(f"[frozen LM own head] {lm_test:.3f} bits/token, "
           f"{d * V / 1e6:.1f}M params in the head")
 
-    mu = Htr.mean(0, keepdim=True)
-    _, _, Vt = torch.linalg.svd(Htr - mu, full_matrices=False)
+    mu = torch.zeros(1, d) if args.raw_latent else Htr.mean(0, keepdim=True)
+    if args.raw_latent:
+        # A fixed rotation is absorbable into the first core, so PCA at c = d is
+        # a no-op up to reparameterisation. Centring is NOT absorbable -- it is
+        # affine -- and removing the dominant common direction of an LLM latent
+        # before projecting to the sphere is a real, unjustified intervention.
+        Vt = torch.eye(d)
+    else:
+        _, _, Vt = torch.linalg.svd(Htr - mu, full_matrices=False)
 
     out = []
     plan = [(int(v), False) for v in args.entries.split(",")]
@@ -386,6 +393,8 @@ if __name__ == "__main__":
     p.add_argument("--lr", type=float, default=0.01)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--steps-per-site", type=int, default=15)
+    p.add_argument("--raw-latent", action="store_true",
+                   help="token-head only: no centring, no PCA; just normalise")
     p.add_argument("--relabel", action="store_true",
                    help="token-head only: relabel tokens by train frequency rank")
     p.add_argument("--control", action="store_true",
