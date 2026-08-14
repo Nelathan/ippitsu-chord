@@ -11,8 +11,10 @@ import math
 
 import torch
 
-from ippitsu.sweep import (SweepChain, _build_left_stack, _build_right_stack,
-                            _shift_left, _shift_right, sweep_train)
+from ippitsu.gauge import _sym_sqrt
+from ippitsu.sweep import (SweepChain, _build_gram_stack, _build_left_stack,
+                            _build_right_stack, _shift_left, _shift_right,
+                            sweep_train)
 
 
 def _psi(model, xb):
@@ -113,3 +115,93 @@ def test_memorisation():
     assert res["test_bits"] < target + 0.5, (
         f"sweep training failed to memorise {n} strings: "
         f"{res['test_bits']:.2f} bits vs floor {target:.2f}")
+
+
+def _psi_ctx(model, xb, v0):
+    """psi_v(x) for a fixed entry vector v0, brute force."""
+    with torch.no_grad():
+        v = v0.expand(xb.shape[0], -1).clone()
+        for i in range(model.L):
+            v = torch.bmm(v.unsqueeze(1), model.cores[i][xb[:, i]]).squeeze(1)
+        return v.squeeze(1)
+
+
+def _right_canonicalize_site0(model):
+    """Make site 0 right-canonical too, so every site is -- the state in which
+    the chain is a POVM on R^c."""
+    with torch.no_grad():
+        A = model.cores[0].data.double()
+        V, d_in, d_out = A.shape
+        M = A.permute(1, 0, 2).reshape(d_in, V * d_out)
+        _, Sinv, _, _ = _sym_sqrt(M @ M.T)
+        Q = (Sinv @ M).reshape(d_in, V, d_out).permute(1, 0, 2)
+        model.cores[0].data.copy_(Q.float())
+
+
+def test_entry_bond_is_a_povm():
+    """sum over all strings of psi_x psi_x^T = I_c when every site is
+    right-canonical. This is the premise behind the log2(c) Holevo ceiling on
+    how much context the entry bond can carry (PLAN Q3), so it is checked
+    rather than argued."""
+    for c, V, L, r in [(4, 2, 5, 8), (8, 2, 7, 16), (3, 4, 3, 8)]:
+        torch.manual_seed(0)
+        model = SweepChain(L, V, r, entry=c)
+        _right_canonicalize_site0(model)
+        E = model.partition_matrix()
+        assert (E - torch.eye(c)).abs().max() < 1e-4, f"c={c} V={V} L={L}"
+
+
+def test_conditioned_z_matches_brute_force_at_every_center():
+    """The mixed-gauge shortcut Z = ||A_center||_F^2 is FALSE once c > 1: the
+    telescoping enters from the left as v v^T, not the identity. The trainer
+    uses <G_k, sum_x A_k A_k^T> instead. Brute-force both, at every center."""
+    torch.manual_seed(0)
+    c, L, V, r = 4, 5, 2, 8
+    model = SweepChain(L, V, r, entry=c)
+    allx = torch.tensor([[(n >> j) & 1 for j in range(L - 1, -1, -1)]
+                         for n in range(V ** L)])
+    N = allx.shape[0]
+
+    def brute_Z(j):
+        e = torch.zeros(1, c)
+        e[0, j] = 1.0
+        return float((_psi_ctx(model, allx, e) ** 2).sum())
+
+    # the partition matrix agrees with brute force for every basis context
+    E = model.partition_matrix()
+    for j in range(c):
+        assert abs(float(E[j, j]) - brute_Z(j)) < 1e-3, f"context {j}"
+
+    # and so does the trainer's context-Gram form, at every center position
+    L_env, L_ls = torch.eye(c)[torch.zeros(N, dtype=torch.long)], torch.zeros(N)
+    naive_ever_wrong = False
+    for k in range(model.L - 1):
+        with torch.no_grad():
+            G = _build_gram_stack(model.cores, c, k)[k]
+            H = torch.einsum("xij,xkj->ik", model.cores[k], model.cores[k])
+            Zc = torch.einsum("cij,ij->c", G, H)
+            naive = float((model.cores[k] ** 2).sum())
+        for j in range(c):
+            assert abs(float(Zc[j]) - brute_Z(j)) < 1e-3, f"center={k} context={j}"
+            if abs(naive - brute_Z(j)) > 1e-2:
+                naive_ever_wrong = True
+        L_env, L_ls = _shift_right(model, k, allx, L_env, L_ls)
+        model.center = k + 1
+        assert model.residual() < 1e-5
+
+    # and the shortcut really is wrong here -- if this ever stops being true,
+    # the test above has stopped testing anything.
+    assert naive_ever_wrong, "||A_center||_F^2 happened to be right; check the fixture"
+
+
+def test_conditioned_probabilities_sum_to_one_per_context():
+    torch.manual_seed(0)
+    c, L, V, r = 4, 5, 2, 8
+    model = SweepChain(L, V, r, entry=c)
+    allx = torch.tensor([[(n >> j) & 1 for j in range(L - 1, -1, -1)]
+                         for n in range(V ** L)])
+    for j in range(c):
+        cb = torch.full((allx.shape[0],), j, dtype=torch.long)
+        with torch.no_grad():
+            p = torch.exp(-model.nll(allx, cb))
+        assert abs(float(p.sum()) - 1.0) < 1e-4, f"context {j}"

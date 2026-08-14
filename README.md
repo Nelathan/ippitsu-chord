@@ -90,6 +90,23 @@ needed. The old-era "depth costs enormously" reading was an optimiser
 artifact compounded by HMM cores in the binary entries it rested on.
 Remaining for PLAN Q2: convergence runs and MI-shaped tapers.
 
+Context reaches the chain, at about a quarter of what is on offer. Widening
+the entry bond to eight dimensions and handing it a one-hot language code as
+the boundary vector buys 0.458 bits over the unconditioned chain, with Z = 1
+exact and no learned interface anywhere — the context vector is the boundary
+vector. Shuffling the labels at identical parameter count costs 1.093 bits
+instead, so the gain is the context rather than the wider first core. Against
+the 1.86–2.62 bits that language identity is measurably worth on that split,
+a quarter delivered is a working channel and not yet a good one. These runs
+are on a language-balanced sample and are not comparable to the table above,
+where the corpus is 86% English and language is nearly uninformative.
+
+A right-canonical chain read from a c-dimensional entry is a POVM on that
+space — the string sum of psi psi^T is the identity, checked to 1e-16 — so
+Holevo caps the entry bond at log2(c) bits of context, half the exponent an
+interior cut of the same width gets. Passing ten bits of hidden state wants
+c ~ 1024. The cheap thing about this head is its denominator, not its input.
+
 Every earlier number — the retired German-list era, the invalidated runs, the
 measurements the project's first conclusions were drawn from — lives in
 `results/measured.json` with validity flags, not here.

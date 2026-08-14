@@ -14,6 +14,8 @@ import math
 import os
 import sys
 import time
+from collections import Counter, defaultdict
+from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
@@ -119,6 +121,164 @@ def sweep_vs_sgd(args):
                       "params": sweep_res["params"], "history": sweep_res["history"]}}
 
 
+def load_words_langs(args):
+    """Words and their source-document language, kept in alignment.
+
+    `data.load_words` filters and so would desynchronise the two files; the
+    filtering has to happen on pairs.
+    """
+    path = Path(args.words)
+    lang_path = Path(args.langs) if args.langs else path.with_suffix(".lang.txt")
+    words = path.read_text(encoding="utf-8").splitlines()
+    langs = lang_path.read_text(encoding="utf-8").splitlines()
+    if len(words) != len(langs):
+        raise ValueError(f"{path} has {len(words)} lines, {lang_path} has {len(langs)}")
+    pairs = [(w.strip(), c.strip()) for w, c in zip(words, langs)]
+    pairs = [(w, c) for w, c in pairs if w and len(w.encode("utf-8")) <= args.max_bytes]
+    return [w for w, _ in pairs], [c for _, c in pairs]
+
+
+def _balanced_indices(langs, per_lang, seed=0):
+    """Equal occurrences per language, sampled without replacement."""
+    by_lang = defaultdict(list)
+    for i, c in enumerate(langs):
+        by_lang[c].append(i)
+    g = torch.Generator().manual_seed(seed)
+    picked = []
+    for c in sorted(by_lang):
+        idx = torch.tensor(by_lang[c])
+        perm = torch.randperm(len(idx), generator=g)[:per_lang]
+        picked.append(idx[perm])
+    out = torch.cat(picked)
+    return out[torch.randperm(len(out), generator=g)]
+
+
+def _plugin_mi(words, langs):
+    """Plug-in estimate of I(word; language) in bits. Biased upward when the
+    type count approaches the sample size -- read it as a generous ceiling."""
+    n = len(words)
+    joint = Counter(zip(words, langs))
+    pw, pl = Counter(words), Counter(langs)
+    mi = 0.0
+    for (w, c), k in joint.items():
+        mi += (k / n) * math.log2((k * n) / (pw[w] * pl[c]))
+    return mi
+
+
+def context_ceiling(args):
+    """What is language identity worth, at most? The ceiling for PLAN Q3.
+
+    A conditioning channel cannot deliver more than the context carries. This
+    measures that budget two ways -- the plug-in mutual information, and the
+    bits a word-unigram table actually saves when it is allowed to know the
+    language -- on the natural corpus and on a language-balanced sample. Any
+    conditioned chain is then read against this number, not against zero.
+    """
+    words, langs = load_words_langs(args)
+    n_need = args.n_train + args.n_test
+    out = []
+
+    for regime in ["natural", "balanced"]:
+        if regime == "natural":
+            sel = data.split_indices(len(words), args.n_train, args.n_test, args.seed)
+            itr, ite = sel
+        else:
+            per_lang = n_need // len(set(langs))
+            idx = _balanced_indices(langs, per_lang, args.seed)
+            itr, ite = idx[:args.n_train], idx[args.n_train:n_need]
+        wtr = [words[i] for i in itr.tolist()]
+        wte = [words[i] for i in ite.tolist()]
+        ctr = [langs[i] for i in itr.tolist()]
+        cte = [langs[i] for i in ite.tolist()]
+
+        pooled = baselines.word_unigram_bits(wtr, wte, args.max_bytes)
+
+        total, per_lang_bits = 0.0, {}
+        for c in sorted(set(cte)):
+            sub_tr = [w for w, cc in zip(wtr, ctr) if cc == c]
+            sub_te = [w for w, cc in zip(wte, cte) if cc == c]
+            if not sub_tr or not sub_te:
+                continue
+            b = baselines.word_unigram_bits(sub_tr, sub_te, args.max_bytes)
+            per_lang_bits[c] = {"bits": round(b, 3), "n_train": len(sub_tr),
+                                "n_test": len(sub_te)}
+            total += b * len(sub_te)
+        conditioned = total / len(wte)
+
+        out.append({
+            "regime": regime,
+            "train_language_mix": dict(sorted(Counter(ctr).items())),
+            "plugin_mi_bits": round(_plugin_mi(wtr, ctr), 4),
+            "pooled_table_bits": round(pooled, 3),
+            "per_language_table_bits": round(conditioned, 3),
+            "table_gain_bits": round(pooled - conditioned, 3),
+            "per_language": per_lang_bits,
+        })
+        print(f"[{regime}] pooled {pooled:.3f} -> per-language {conditioned:.3f} "
+              f"(gain {pooled - conditioned:.3f}), plug-in MI "
+              f"{out[-1]['plugin_mi_bits']:.3f}")
+    return out
+
+
+def context_staircase(args):
+    """Does context reach the chain through the entry bond at all? PLAN Q3.
+
+    Entry width c=1 is the unconditioned control; at c=8 the one-hot language
+    code is itself the boundary vector, so no learned interface exists to
+    confound the reading. Gains are read against the ceiling measured by
+    `context-ceiling` on the same balanced split (1.86 to 2.62 bits), and
+    against the Holevo cap of log2(c) bits that the entry bond imposes.
+    """
+    words, langs = load_words_langs(args)
+    n_need = args.n_train + args.n_test
+    codes = sorted(set(langs))
+    idx = _balanced_indices(langs, n_need // len(codes), args.seed)
+    words = [words[i] for i in idx.tolist()]
+    langs = [codes.index(langs[i]) for i in idx.tolist()]
+
+    X = data.encode(words, args.bits_per_symbol, args.max_bytes)
+    C = torch.tensor(langs, dtype=torch.long)
+    Xtr, Xte = X[:args.n_train], X[args.n_train:n_need]
+    Ctr, Cte = C[:args.n_train], C[args.n_train:n_need]
+    V, L = 2 ** args.bits_per_symbol, X.shape[1]
+
+    wtr = [words[i] for i in range(args.n_train)]
+    wte = [words[i] for i in range(args.n_train, n_need)]
+    table = baselines.word_unigram_bits(wtr, wte, args.max_bytes)
+    print(f"[pooled word-unigram table on this split] {table:.3f} bits")
+
+    out, ref = [], None
+    plan = [(int(v), False) for v in args.entries.split(",")]
+    if args.control:
+        # Same architecture, same parameter count, context destroyed. A wider
+        # entry bond is extra capacity as well as a channel; without this arm
+        # the gain cannot be attributed to the context rather than the cores.
+        plan += [(int(v), True) for v in args.entries.split(",") if int(v) > 1]
+    for c, shuffled in plan:
+        tag = f"c={c}" + (" (shuffled context)" if shuffled else "")
+        print(f"[entry {tag} V={V} L={L} r={args.r}]")
+        g = torch.Generator().manual_seed(args.seed + 1)
+        ctr_c = Ctr[torch.randperm(len(Ctr), generator=g)] if shuffled else Ctr
+        cte_c = Cte[torch.randperm(len(Cte), generator=g)] if shuffled else Cte
+        torch.manual_seed(args.seed)
+        m = SweepChain(L, V, args.r, entry=c)
+        res = sweep_train(m, Xtr, Xte, args.sweeps, lr=args.lr,
+                          ctr=None if c == 1 else ctr_c,
+                          cte=None if c == 1 else cte_c)
+        if ref is None:
+            ref = res["test_bits"]
+        out.append({"entry": c, "shuffled_context": shuffled,
+                    "bits": res["test_bits"],
+                    "gain_vs_unconditioned": round(ref - res["test_bits"], 3),
+                    "holevo_cap_bits": math.log2(c),
+                    "params": res["params"], "residual": res["residual"],
+                    "secs": res["secs"], "history": res["history"],
+                    "pooled_table_bits": round(table, 3)})
+        print(f"  -> {res['test_bits']:.3f} bits, gain {ref - res['test_bits']:+.3f} "
+              f"(cap {math.log2(c):.2f})")
+    return out
+
+
 def base(args):
     words = data.load_words(args.words, args.max_bytes)
     X = data.encode(words, 8, args.max_bytes)
@@ -136,8 +296,10 @@ def base(args):
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("experiment", choices=["depth", "rank", "lock-dof", "baselines", "gauge",
-                                          "sweep-vs-sgd"])
+                                          "sweep-vs-sgd", "context-ceiling", "context-staircase"])
     p.add_argument("--words", required=True, help="newline-delimited word list")
+    p.add_argument("--langs", default=None,
+                   help="per-occurrence language codes; defaults to <words>.lang.txt")
     p.add_argument("--max-bytes", type=int, default=10)
     p.add_argument("--n-train", type=int, default=60000)
     p.add_argument("--n-test", type=int, default=10000)
@@ -148,12 +310,18 @@ if __name__ == "__main__":
                    help="sweep-vs-sgd only: 8=bytes, 1=the 80-step binary chain")
     p.add_argument("--lr", type=float, default=0.01)
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--control", action="store_true",
+                   help="context-staircase only: add shuffled-context arms at matched params")
+    p.add_argument("--entries", default="1,8",
+                   help="context-staircase only: comma-separated entry bond widths")
     p.add_argument("--out", default=None)
     a = p.parse_args()
     torch.manual_seed(a.seed)
     torch.set_num_threads(os.cpu_count())
     fn = {"depth": depth, "rank": rank, "lock-dof": lock_dof, "baselines": base,
-          "gauge": gauge, "sweep-vs-sgd": sweep_vs_sgd}[a.experiment]
+          "gauge": gauge, "sweep-vs-sgd": sweep_vs_sgd,
+          "context-ceiling": context_ceiling,
+          "context-staircase": context_staircase}[a.experiment]
     res = fn(a)
     print(json.dumps(res, indent=1))
     if a.out:

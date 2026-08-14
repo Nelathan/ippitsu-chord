@@ -17,6 +17,11 @@ eval-budget-truncated `content` field) with natural repetition preserved: a
 word occurring 50 times in the corpus appears 50 times in the output list.
 This is a corpus-frequency word list, not a deduplicated dictionary -- see
 README, Data.
+
+Alongside it, `data/words.lang.txt` records the source document's language for
+each occurrence, one code per line, aligned with `words.txt`. That label is the
+first external context the chain is conditioned on: it is a genuine property of
+where the word came from rather than something derivable from its own bytes.
 """
 import hashlib
 import json
@@ -33,6 +38,7 @@ import pyarrow.parquet as pq
 HERE = Path(__file__).parent
 PARQUET = HERE / ".." / "data" / "uncheatable_2026-07.parquet"
 OUT_WORDS = HERE / ".." / "data" / "words.txt"
+OUT_LANGS = HERE / ".." / "data" / "words.lang.txt"
 OUT_PROVENANCE = HERE / ".." / "data" / "PROVENANCE.json"
 MAX_BYTES = 10
 
@@ -80,14 +86,15 @@ def load_rows():
     dropped_lang = Counter()
     kept_lang = Counter()
     for cat, text, meta in zip(cats, texts, metas):
+        code = "en"
         if cat in ("wikipedia_nonenglish", "ao3_nonenglish"):
             lang_raw = json.loads(meta).get("language", "")
             code = LANGUAGE_MAP.get(lang_raw.strip().lower())
             if code is None:
                 dropped_lang[lang_raw] += 1
                 continue
-            kept_lang[f"{cat}:{code}"] += 1
-        rows.append(text)
+        kept_lang[f"{cat}:{code}"] += 1
+        rows.append((text, code))
     return rows, dropped_lang, kept_lang
 
 
@@ -98,13 +105,19 @@ def main():
     rows, dropped_lang, kept_lang = load_rows()
     print(f"{len(rows)} documents after category + language filtering")
 
+    texts = [text for text, _ in rows]
+    codes = [code for _, code in rows]
     with mp.Pool(os.cpu_count()) as pool:
-        chunks = pool.map(tokenize, rows, chunksize=8)
+        chunks = pool.map(tokenize, texts, chunksize=8)
     words = [w for chunk in chunks for w in chunk]
+    langs = [code for code, chunk in zip(codes, chunks) for _ in chunk]
 
     print(f"{len(words)} word occurrences (<= {MAX_BYTES} bytes) extracted")
+    print("occurrences per language: "
+          + ", ".join(f"{k}={v}" for k, v in sorted(Counter(langs).items())))
 
     OUT_WORDS.write_text("\n".join(words) + "\n", encoding="utf-8")
+    OUT_LANGS.write_text("\n".join(langs) + "\n", encoding="utf-8")
 
     provenance = {
         "source": SOURCE_URL,
@@ -128,6 +141,10 @@ def main():
                  "in the text (sentence-initial capitals included)."),
         "n_documents": len(rows),
         "n_word_occurrences": len(words),
+        "occurrences_per_language": dict(sorted(Counter(langs).items())),
+        "language_labels_file": "data/words.lang.txt (one code per line, "
+                                "aligned with words.txt; the external context "
+                                "for PLAN Q3)",
         "n_distinct_words": len(set(words)),
         "build_script": "scripts/build_wordlist.py",
     }

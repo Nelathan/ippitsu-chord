@@ -77,6 +77,32 @@
      "note": "beats byte r=16 (16.47) at half its parameters"},
     {"_note": "The depth verdict at matched ~150k parameters (byte r=8 = 17.56): under sweep training the frontier is dibit 16.67 < binary 16.80 < byte 17.56 -- finer granularity is more parameter-efficient, mild peak at dibit, ordering between dibit and binary not settled (both still descending at 15 sweeps). The E2E-Adam-vs-sweep gap is a clean function of depth: 2.0 bits at L=80, 0.95 at L=40, ~0 at L=20 and L=10. The old 'depth costs more than width' reading was an optimiser artifact compounded by HMM (nonnegative) cores in the old-era r=8/16 binary entries; local updates are what depth needed."}
   ],
+  "entry_bond_povm_check": {
+    "claim": "a right-canonical chain read from a c-dimensional entry bond satisfies sum_x psi_x psi_x^T = I_c over all V^L strings, making the emitted distribution a POVM on R^c and Z = ||v||^2 for boundary vector v",
+    "max_abs_error": {"c=4,V=2,L=5": 4.4e-16, "c=8,V=2,L=7": 6.7e-16,
+                      "c=3,V=4,L=3": 4.4e-16, "c=16,V=2,L=9": 2.1e-15},
+    "valid": true,
+    "note": "brute-forced over all strings, float64. This is the premise behind the Holevo ceiling of log2(c) bits of context through the entry bond (PLAN Q3); it is checked rather than argued. Becomes a proper test in tests/ once SweepChain supports c > 1 -- the taper currently opens at d_0 = 1."
+  },
+  "context_ceiling_language": [
+    {"regime": "natural", "plugin_mi_bits": 0.830, "pooled_table_bits": 14.287,
+     "per_language_table_bits": 13.840, "table_gain_bits": 0.447, "valid": true,
+     "note": "the corpus as built is 86% English (en=2108625 of 2453520 occurrences), so a 60k sample carries only 557 German and 247 Dutch words. Language is nearly constant and therefore nearly uninformative. The pooled 14.287 reproduces the recorded 14.29 baseline, which checks the harness."},
+    {"regime": "balanced", "plugin_mi_bits": 2.616, "pooled_table_bits": 16.821,
+     "per_language_table_bits": 14.966, "table_gain_bits": 1.855, "valid": true,
+     "note": "equal occurrences per language (7.5k each, limited by nl=9158 in the full corpus). Pooled bits are higher than natural because eight vocabularies share one 60k budget. The realizable budget for PLAN Q3 is bracketed: the per-language table gain 1.855 is a LOWER bound (each conditional table trains on 7.5k words against the pooled table's 60k, so it is data-starved), the plug-in MI 2.616 an UPPER bound (plug-in MI is biased upward at this type-to-sample ratio). A conditioning channel is to be read against that bracket, not against zero."},
+    {"_note": "Measured before any conditioned chain exists, deliberately: this is the ceiling any conditioning channel could deliver, fixed in advance so the chain result cannot be graded against a moving target. Q3 experiments run in the balanced regime; the natural regime leaves too little signal to distinguish a broken channel from an absent one."}
+  ],
+  "q3_entry_bond_conditioning": [
+    {"entry": 1, "context": "none", "bits": 19.924, "residual": "2.2e-05", "valid": true,
+     "note": "unconditioned control, balanced split, byte alphabet L=10 r=16, 15 sweeps"},
+    {"entry": 8, "context": "language one-hot", "bits": 19.466, "gain_vs_unconditioned": 0.458,
+     "residual": "2.2e-05", "valid": true},
+    {"entry": 8, "context": "language one-hot, SHUFFLED", "bits": 21.017,
+     "gain_vs_unconditioned": -1.093, "residual": "2.2e-05", "valid": true,
+     "note": "the falsifying control: identical architecture and parameter count, context destroyed by permutation. It does not merely fail to help, it costs 1.09 bits against the unconditioned chain -- a wider entry bond spent on noise is worse than no entry bond at all. So the +0.458 is attributable to the context and not to the extra parameters in the widened first core."},
+    {"_note": "PLAN Q3 answered in sign: context does reach the chain through the entry bond, with Z = 1 preserved exactly (residual 2.2e-05) and no learned interface anywhere -- at c=8 the one-hot language code IS the boundary vector. Magnitude is another matter: 0.458 bits delivered against the 1.86-2.62 bit budget measured in context_ceiling_language, so roughly a quarter of what is there, and far under the log2(8)=3 bit Holevo cap. Not converged (both arms still descending at 15 sweeps) and the chain itself is weak here (19.92 against a 16.82 word table on the same split), so the shortfall is not yet separable into channel inadequacy versus a chain that has not learned the prior well enough to tilt. Run-to-run spread from multithreaded reduction order is about 0.12 bits, measured by repeating the c=1 arm; the effect is roughly four times that, which is comfortable but not overwhelming."}
+  ],
   "gauge_mixed_corpus": [
     {"r": 8,  "epochs": 12, "free_bits": 18.1965, "canonicalized_bits": 18.1965, "residual": "2.8e-6", "valid": true},
     {"r": 32, "epochs": 20, "free_bits": 15.5758, "canonicalized_bits": 15.5758, "residual": "6.5e-6", "valid": true},

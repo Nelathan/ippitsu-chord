@@ -23,11 +23,14 @@
   ],
   "nonenglish_language_filter": "Germanic + Romance mix, via metadata.language",
   "languages_kept": {
+    "ao3_english:en": 500,
     "ao3_nonenglish:de": 4,
     "ao3_nonenglish:es": 59,
     "ao3_nonenglish:fr": 14,
     "ao3_nonenglish:it": 6,
     "ao3_nonenglish:pt": 13,
+    "bbc_news:en": 500,
+    "wikipedia_english:en": 500,
     "wikipedia_nonenglish:de": 27,
     "wikipedia_nonenglish:es": 27,
     "wikipedia_nonenglish:fr": 27,
@@ -74,6 +77,17 @@
   "note": "Corpus-frequency word list: each occurrence in source prose is kept, not deduplicated. Case is preserved as it appears in the text (sentence-initial capitals included).",
   "n_documents": 1781,
   "n_word_occurrences": 2453520,
+  "occurrences_per_language": {
+    "de": 22740,
+    "en": 2108625,
+    "es": 147416,
+    "fr": 34295,
+    "it": 63267,
+    "nl": 9158,
+    "pt": 47348,
+    "sv": 20671
+  },
+  "language_labels_file": "data/words.lang.txt (one code per line, aligned with words.txt; the external context for PLAN Q3)",
   "n_distinct_words": 102891,
   "build_script": "scripts/build_wordlist.py"
 }

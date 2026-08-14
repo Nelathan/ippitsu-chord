@@ -35,7 +35,23 @@ convergence runs to settle the dibit/binary ordering (both still descending
 at 15 sweeps), MI-shaped tapers instead of uniform r, and eventually learned
 bond dimensions via two-site sweeps (see Leads).
 
-Q3 — Can a canonically-constrained chain be conditioned at all? Orthogonal
+Q3 — answered in sign: yes, context reaches the chain through the entry bond.
+Widening the entry to c = 8 and feeding the one-hot language code as the
+boundary vector buys 0.458 bits over the unconditioned chain on the balanced
+split, with Z = 1 exact (residual 2.2e-05) and no learned interface anywhere
+in the reading. The falsifying control settles attribution: the same
+architecture with the labels shuffled does not merely fail to help, it costs
+1.093 bits, so the gain is the context and not the parameters the wider first
+core added. What remains open is magnitude — 0.458 against a measured budget
+of 1.86 to 2.62 bits, and far under the log2(8) = 3 bit Holevo cap, so roughly
+a quarter of what is there. Neither arm had converged at 15 sweeps and the
+chain is weak on this split anyway (19.92 against a 16.82 word table), so the
+shortfall cannot yet be split between an inadequate channel and a chain that
+has not learned enough prior to tilt. The rungs at c = 2 and c = 4 need a
+learned 8 -> c embedding and were skipped deliberately, since the two
+interface-free rungs answer the existence question on their own.
+
+The remaining Q3 detail. Orthogonal
 (Cayley) rotation of the bond space preserves Z = 1 exactly; that part is
 verified. Whether it is an adequate conditioning channel is not: the one
 measurement was crippled by a learning-rate crutch (LESSONS 4). Redo with a
@@ -45,11 +61,40 @@ move mass between arms, because the two arms have different gain along
 different bond directions; the earlier claim that rotations cannot throttle
 was wrong.
 
-Test entry-bond injection first, though: project the context to d_0
-dimensions, normalise, and use it as the boundary vector — the hidden state
-collapsing into the chain's first bond, cores untouched, Z = 1 preserved for
-free. It is the chain-native analog of how a hidden state meets a softmax
-head, and strictly cheaper than per-step rotations. The wider fork it opens:
+Test entry-bond injection first, though: widen the entry bond to c dimensions
+and let the context vector, normalised, be the boundary vector itself — the
+hidden state collapsing into the chain's first bond, cores untouched, Z = 1
+preserved for free. It is the chain-native analog of how a hidden state meets
+a softmax head, and strictly cheaper than per-step rotations. Note that the
+taper as built opens at d_0 = 1, so this requires a left ramp mirroring the
+exit taper; until that exists the entry carries nothing at all.
+
+The bandwidth of that channel is bounded, and tightly. A right-canonical
+chain read from a c-dimensional entry satisfies sum over all strings x of
+psi_x psi_x^T = I_c exactly — brute-forced to 1e-16 — which makes the string
+distribution a POVM on R^c and the context a pure state fed into it. Holevo
+then caps the accessible information at log2(c) bits, not the 2 log2(r) an
+interior cut gets. Passing k bits of context therefore demands c >= 2^k as a
+hard architectural floor: about 3 bits for language identity (c = 8 suffices),
+but a real hidden state worth ten bits about the coming word wants c ~ 1024,
+which is the model dimension back again. Squeezing the hidden state into a
+narrow entry is not a lossy convenience, it is an information bottleneck with
+a known ceiling.
+
+This bound is also an experiment, since it predicts a curve rather than a
+target. Sweep c over 1, 2, 4, 8 against the measured 1.86–2.62 bit language
+budget and the gains should climb the staircase log2(c) and then flatten
+against the budget; c = 1 is the unconditioned control, and at c = 8 the
+one-hot language code is already the boundary vector, so no learned
+projection exists to confound the reading. Gains hugging the staircase mean
+the channel runs at capacity; gains far beneath it mean it is broken.
+
+A projection from model dimension d down to c is best avoided rather than
+designed: at c = d the hidden state is the boundary vector and there is
+nothing to learn at the interface. The reduction does not vanish, it moves
+into the chain's own entry taper, which is the better place for it — a matrix
+discards directions of h before any symbol is emitted, whereas a taper lets
+the first symbols read directions a projection would have thrown away. The wider fork it opens:
 static cores with context as selector size bonds to the envelope (the prior's
 MI profile), while context-generated cores would need only per-conditional
 rank at the price of re-contracting Z per token. Where on that spectrum the

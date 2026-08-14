@@ -1,29 +1,55 @@
-"""Sweep-trained (DMRG-style) Born MPS.
+"""Sweep-trained (DMRG-style) Born MPS, optionally conditioned at the entry bond.
 
 Self-contained: does not import chain.py or ortho.py, only lifts the eigh
 symmetric-square-root helper from gauge.py (`_sym_sqrt`, no gradient, exact).
 
 Representation: cores A_i of shape (V, d_{i-1}, d_i) for i = 0..L-1 (0-indexed),
-with open boundaries d_0 = d_L = 1 -- a plain vector-in, vector-out MPS, not the
-trainable-boundary-vector convention chain.py uses. Interior dims taper from
-both ends: d_i = min(r, V**i, V**(L-i)), i.e. full rank is never asked of a
-bond too small to support it (mirrors data.legal_dims's reasoning, but derived
-locally since chain.py's dims array does not include the boundary 1s this
-convention needs). psi(x) = A_0[x_0] @ A_1[x_1] @ ... @ A_{L-1}[x_{L-1}], a
-scalar.
+with a right boundary d_L = 1 and a left boundary d_0 = c. The unconditioned
+chain is c = 1 -- a plain vector-in, vector-out MPS, not the trainable-boundary
+convention chain.py uses -- and psi(x) = A_0[x_0] @ ... @ A_{L-1}[x_{L-1}] is a
+scalar. With c > 1 the chain is read from a context vector v in R^c:
+
+    psi_v(x) = v^T A_0[x_0] @ ... @ A_{L-1}[x_{L-1}]
+
+Interior dims taper from both ends: d_i = min(r, c * V**i, V**(L-i)). The two
+V-powers are not tuning, they are the envelope of what is knowable at that cut
+-- after i symbols there are at most c * V**i distinct histories, and with L-i
+symbols left at most V**(L-i) distinguishable futures -- and the c factor is
+what conditioning adds to the left end. The exit taper is additionally forced
+by arithmetic: right-canonicality needs d_in <= V * d_out, so the final core
+cannot exceed V. See data.legal_dims for the same reasoning.
 
 Mixed-canonical gauge around an active site k: sites < k are left-canonical
 (reshape A_i to (V*d_in, d_out); M^T M = I), sites > k are right-canonical
-(sum_x A[x] A[x]^T = I, the chain.py/gauge.py convention). In that gauge
+(sum_x A[x] A[x]^T = I, the chain.py/gauge.py convention).
+
+The partition function needs care here, because the familiar shortcut is a
+special case that conditioning breaks. In the unconditioned chain
 
     Z = sum_x psi(x)^2 = ||A_k||_F^2
 
-exactly, because every other site contracts to an identity against itself:
-contracting a left-canonical core's bra and ket collapses to the identity on
-its output bond, and symmetrically for a right-canonical core on its input
-bond, so the whole chain telescopes down to the Frobenius norm of the one
-core that carries no such constraint. Verified by brute-force enumeration in
-tests/test_sweep.py, not just argued here.
+exactly, because every other site contracts to an identity against itself and
+the chain telescopes down to the one core carrying no constraint. That
+telescoping enters from the left boundary as a scalar 1. A context vector
+enters as v v^T instead, which is not the identity, so left-canonical cores no
+longer collapse and the shortcut silently overstates or understates Z -- in
+whichever direction happens to flatter the loss. The general statement is
+
+    Z(v) = <G_k(v), sum_x A_k[x] A_k[x]^T>,   G_0(v) = v v^T,
+    G_{i+1}(v) = sum_x A_i[x]^T G_i(v) A_i[x]
+
+where G_k is the context Gram propagated through the left-canonical sites. At
+c = 1, G_i = I for every i (that is exactly what left-canonicality says), and
+the expression collapses back to ||A_k||_F^2. So the shortcut is recovered,
+not replaced. G_k does not depend on A_k, so it is computed once per site
+visit and reused across the site's Adam steps.
+
+For evaluation, `nll` does not rely on the gauge at all: it contracts the exact
+partition matrix E_0 = sum_x Psi_x Psi_x^T by backward recursion and reports
+Z = v^T E_0 v. When every site is right-canonical E_0 is the identity and
+Z = ||v||^2 = 1 -- the chain is then a POVM on R^c, brute-forced in
+tests/test_sweep.py. That identity is what caps the entry bond at log2(c) bits
+of context (Holevo); see PLAN Q3.
 
 Training is one Adam micro-optimisation of the active core at a time (a DMRG
 "one-site" sweep, no direct two-site update / SVD truncation): minimise batch
@@ -31,17 +57,18 @@ NLL = mean[log Z - 2 log|psi(x)|] with psi(x) = l_x^T A_k[x_k] r_x, where l_x,
 r_x are cached environments -- contractions of the already-canonical sites to
 the left/right of k against the sample's own symbols. Per-sample environment
 norms are tracked with running log-scales exactly as FreeChain.nll and
-CanonicalChain.log_amplitude do, so an 80-deep contraction (if ever run; this
-module is exercised only up to the byte-alphabet L=10 scale here) cannot
-under/overflow float32.
+CanonicalChain.log_amplitude do, so an 80-deep contraction cannot under/overflow
+float32.
 
-Environments: the "just-visited" side of the sweep grows by one site per
-shift, so it is updated incrementally (one batched matrix-vector product per
-sample). The "not-yet-visited" side shrinks by one site per shift; that
-direction cannot be built by extending the previous value (it would require
-inverting a core), so it is precomputed once per half-sweep by a single
-backward (or forward) pass over the untouched far side and consumed by
-indexing -- still never recomputed from scratch inside the sweep.
+Environments: the "just-visited" side of the sweep grows by one site per shift,
+so it is updated incrementally (one batched matrix-vector product per sample).
+The "not-yet-visited" side shrinks by one site per shift; that direction cannot
+be built by extending the previous value (it would require inverting a core), so
+it is precomputed once per half-sweep by a single backward (or forward) pass
+over the untouched far side and consumed by indexing -- still never recomputed
+from scratch inside the sweep. The context Gram follows the same asymmetry: it
+extends by one site on the way right, and is precomputed as a stack on the way
+left.
 """
 import math
 import time
@@ -53,22 +80,31 @@ from .gauge import _sym_sqrt
 __all__ = ["SweepChain", "sweep_train"]
 
 
-def _taper(length: int, alphabet: int, r: int):
-    """d_0 = d_L = 1, d_i = min(r, V**i, V**(L-i)) for 0 < i < L."""
-    dims = [1]
+def _taper(length: int, alphabet: int, r: int, entry: int = 1):
+    """d_0 = entry, d_L = 1, d_i = min(r, entry * V**i, V**(L-i)) between."""
+    dims = [entry]
     for i in range(1, length):
-        dims.append(min(r, alphabet ** i, alphabet ** (length - i)))
+        dims.append(min(r, entry * alphabet ** i, alphabet ** (length - i)))
     dims.append(1)
+    for i, (d_in, d_out) in enumerate(zip(dims, dims[1:])):
+        if d_in > alphabet * d_out:
+            raise ValueError(
+                f"site {i}: d_in={d_in} > V*d_out={alphabet}*{d_out}; no core with "
+                "orthonormal rows exists at that shape (see module docstring)")
     return dims
 
 
 class SweepChain(torch.nn.Module):
-    """Born MPS trained one core at a time. See module docstring for the gauge."""
+    """Born MPS trained one core at a time. See module docstring for the gauge.
 
-    def __init__(self, length: int, alphabet: int, r: int):
+    `entry` is the width c of the entry bond, i.e. the dimension of the context
+    vector the chain is read from. c = 1 is the unconditioned chain.
+    """
+
+    def __init__(self, length: int, alphabet: int, r: int, entry: int = 1):
         super().__init__()
-        self.L, self.V, self.r = length, alphabet, r
-        self.dims = _taper(length, alphabet, r)
+        self.L, self.V, self.r, self.c = length, alphabet, r, entry
+        self.dims = _taper(length, alphabet, r, entry)
         cores = []
         for i in range(length):
             d_in, d_out = self.dims[i], self.dims[i + 1]
@@ -76,6 +112,21 @@ class SweepChain(torch.nn.Module):
         self.cores = torch.nn.ParameterList([torch.nn.Parameter(c) for c in cores])
         self.center = 0
         self._right_canonicalize_all()
+
+    def context_vectors(self, cb, batch: int):
+        """Context indices -> unit boundary vectors in R^c.
+
+        One-hot for now: the context is a discrete label, so the vector is a
+        basis element and there is no learned interface anywhere in the
+        reading. A dense context (an LLM hidden state) would arrive here
+        already normalised, which is the whole point of PLAN Q3 -- nothing
+        about the chain below changes.
+        """
+        if self.c == 1:
+            return torch.ones(batch, 1)
+        if cb is None:
+            raise ValueError(f"chain has entry width c={self.c}; context indices required")
+        return torch.nn.functional.one_hot(cb, self.c).float()
 
     def _right_canonicalize_all(self):
         """Make sites 1 .. L-1 right-canonical at init, leaving site 0 as the
@@ -108,14 +159,31 @@ class SweepChain(torch.nn.Module):
                 self.cores[i].data.copy_(Q.float())
         self.center = 0
 
+    def partition_matrix(self):
+        """E_0 = sum over all strings x of Psi_x Psi_x^T, a (c, c) matrix.
+
+        Exact and gauge-independent, by the backward recursion
+        E_i = sum_x A_i[x] E_{i+1} A_i[x]^T. Z(v) = v^T E_0 v. When the chain
+        is fully right-canonical this is the identity, which is the POVM
+        property the log2(c) context bound rests on.
+        """
+        with torch.no_grad():
+            E = torch.ones(1, 1)
+            for i in range(self.L - 1, -1, -1):
+                A = self.cores[i]
+                E = torch.einsum("xij,jk,xlk->il", A, E, A)
+        return E
+
     def nll(self, xb, cb=None):
-        """Full explicit contraction; independent of the cached-environment
-        training path. Z uses the mixed-gauge shortcut ||A_center||_F^2, which
-        is exact only if the model is actually in that gauge -- call
-        .residual() to certify that before trusting this.
+        """Held-out negative log-likelihood in nats, gauge-independent.
+
+        Z is contracted exactly rather than taken from the mixed-gauge
+        shortcut, so this is a genuine check on the training path rather than a
+        restatement of it.
         """
         B = xb.shape[0]
-        v = torch.ones(B, 1)
+        ctx = self.context_vectors(cb, B)
+        v = ctx
         log_amp = torch.zeros(B)
         for i in range(self.L):
             A = self.cores[i]
@@ -125,8 +193,8 @@ class SweepChain(torch.nn.Module):
             log_amp = log_amp + torch.log(s.squeeze(1))
         amp = v.squeeze(1)
         log_p_unnorm = 2 * log_amp + torch.log(amp * amp + 1e-30)
-        with torch.no_grad():
-            logZ = torch.log((self.cores[self.center] ** 2).sum() + 1e-30)
+        E = self.partition_matrix()
+        logZ = torch.log(torch.einsum("bi,ij,bj->b", ctx, E, ctx) + 1e-30)
         return logZ - log_p_unnorm
 
     def residual(self) -> float:
@@ -135,7 +203,7 @@ class SweepChain(torch.nn.Module):
         Sites left of center must be left-canonical (sum_x A[x]^T A[x] = I on
         the out bond); sites right of center must be right-canonical (sum_x
         A[x] A[x]^T = I on the in bond, chain.py's convention). Assert < 1e-4
-        before trusting Z = ||A_center||_F^2.
+        before trusting the training path's Z.
         """
         worst = 0.0
         with torch.no_grad():
@@ -150,6 +218,35 @@ class SweepChain(torch.nn.Module):
                 d = gram.shape[0]
                 worst = max(worst, float((gram - torch.eye(d)).abs().max()))
         return worst
+
+
+def _gram_basis(c: int):
+    """G_0 for each of the c basis contexts: G[j] = e_j e_j^T."""
+    G = torch.zeros(c, c, c)
+    for j in range(c):
+        G[j, j, j] = 1.0
+    return G
+
+
+def _extend_gram(G, A):
+    """G_{i+1} = sum_x A[x]^T G_i A[x], one site further right."""
+    with torch.no_grad():
+        return torch.einsum("xij,cik,xkl->cjl", A, G, A)
+
+
+def _build_gram_stack(cores, c, upto):
+    """Context Gram at every center k = 0..upto, one forward pass.
+
+    Needed on the leftward half-sweep, where the sites left of the center are
+    not revisited before they are used and so can be swept up in advance --
+    the mirror of _build_left_stack's role for the environments.
+    """
+    G = _gram_basis(c)
+    out = [G]
+    for i in range(upto):
+        G = _extend_gram(G, cores[i])
+        out.append(G)
+    return out
 
 
 def _build_right_stack(cores, xb):
@@ -170,12 +267,12 @@ def _build_right_stack(cores, xb):
     return vs, lss
 
 
-def _build_left_stack(cores, xb):
+def _build_left_stack(cores, xb, v0):
     """L_env(k) = contraction of sites 0..k-1, for k = 1..L-1, one forward pass."""
     L = len(cores)
     N = xb.shape[0]
     with torch.no_grad():
-        v = torch.ones(N, 1)
+        v = v0
         ls = torch.zeros(N)
         vs, lss = [None] * L, [None] * L
         for i in range(0, L - 1):
@@ -188,7 +285,13 @@ def _build_left_stack(cores, xb):
     return vs, lss
 
 
-def _train_site(A, xb, k, L_env, L_ls, R_env, R_ls, steps, lr, bs):
+def _train_site(A, xb, cb, k, L_env, L_ls, R_env, R_ls, G, steps, lr, bs):
+    """Adam micro-optimisation of one core.
+
+    Z is per-context: Z_j = <G_j, sum_x A[x] A[x]^T>. G does not depend on A,
+    so it is a constant of this call; at c = 1 it is the identity and Z is
+    ||A||_F^2, the unconditioned shortcut.
+    """
     N = xb.shape[0]
     opt = torch.optim.Adam([A], lr=lr)
     for _ in range(steps):
@@ -199,7 +302,9 @@ def _train_site(A, xb, k, L_env, L_ls, R_env, R_ls, steps, lr, bs):
         t = torch.bmm(l.unsqueeze(1), A[xk]).squeeze(1)
         psi_local = (t * r).sum(dim=1)
         log_amp = ls_l + ls_r + torch.log(psi_local.abs() + 1e-30)
-        logZ = torch.log((A ** 2).sum() + 1e-30)
+        H = torch.einsum("xij,xkj->ik", A, A)
+        Zc = torch.einsum("cij,ij->c", G, H)
+        logZ = torch.log(Zc[cb[idx]] + 1e-30) if cb is not None else torch.log(Zc[0] + 1e-30)
         loss = (logZ - 2 * log_amp).mean()
         opt.zero_grad()
         loss.backward()
@@ -231,7 +336,6 @@ def _shift_left(model, k, xb, R_env, R_ls):
     """Right-canonicalize core k, absorb into k-1, extend R_env to center k-1."""
     with torch.no_grad():
         A = model.cores[k].data.double()
-        V, d_in, d_out = A.shape
         gram = torch.einsum("xij,xkj->ik", A, A)
         S, Sinv, _, _ = _sym_sqrt(gram)
         C = torch.einsum("ij,xjk->xik", Sinv, A)
@@ -248,50 +352,59 @@ def _shift_left(model, k, xb, R_env, R_ls):
 
 
 def sweep_train(model: SweepChain, Xtr, Xte, n_sweeps: int, steps_per_site: int = 15,
-                 lr: float = 0.01, bs: int = 512, log=print):
+                lr: float = 0.01, bs: int = 512, ctr=None, cte=None, log=print):
     """DMRG-style sweep training. Returns dict with per-sweep held-out bits and
     the final gauge residual -- report both, per the repo's discipline.
+
+    `ctr`/`cte` are per-sample context indices, required when the chain has an
+    entry width c > 1 and ignored otherwise.
     """
     r0 = model.residual()
     if r0 > 1e-4:
         raise AssertionError(f"chain is not in mixed-canonical gauge (residual={r0:.2e})")
     N = Xtr.shape[0]
+    vtr = model.context_vectors(ctr, N)
     t0 = time.time()
     history = []
     for sw in range(n_sweeps):
-        # rightward: center 0 -> L-1
+        # rightward: center 0 -> L-1. The Gram grows with the sweep.
         R_stack, R_ls_stack = _build_right_stack(model.cores, Xtr)
-        L_env, L_ls = torch.ones(N, 1), torch.zeros(N)
+        L_env, L_ls = vtr, torch.zeros(N)
+        G = _gram_basis(model.c)
         for k in range(model.L):
             R_env, R_ls = ((R_stack[k], R_ls_stack[k]) if k < model.L - 1
-                            else (torch.ones(N, 1), torch.zeros(N)))
-            _train_site(model.cores[k], Xtr, k, L_env, L_ls, R_env, R_ls,
+                           else (torch.ones(N, 1), torch.zeros(N)))
+            _train_site(model.cores[k], Xtr, ctr, k, L_env, L_ls, R_env, R_ls, G,
                         steps_per_site, lr, bs)
             if k < model.L - 1:
                 L_env, L_ls = _shift_right(model, k, Xtr, L_env, L_ls)
+                G = _extend_gram(G, model.cores[k].data)
         model.center = model.L - 1
 
-        # leftward: center L-1 -> 0
-        L_stack, L_ls_stack = _build_left_stack(model.cores, Xtr)
+        # leftward: center L-1 -> 0. The Gram shrinks, so it is precomputed.
+        L_stack, L_ls_stack = _build_left_stack(model.cores, Xtr, vtr)
+        G_stack = _build_gram_stack(model.cores, model.c, model.L - 1)
         R_env, R_ls = torch.ones(N, 1), torch.zeros(N)
         for k in range(model.L - 1, -1, -1):
             L_env, L_ls = ((L_stack[k], L_ls_stack[k]) if k > 0
-                            else (torch.ones(N, 1), torch.zeros(N)))
-            _train_site(model.cores[k], Xtr, k, L_env, L_ls, R_env, R_ls,
-                        steps_per_site, lr, bs)
+                           else (vtr, torch.zeros(N)))
+            _train_site(model.cores[k], Xtr, ctr, k, L_env, L_ls, R_env, R_ls,
+                        G_stack[k], steps_per_site, lr, bs)
             if k > 0:
                 R_env, R_ls = _shift_left(model, k, Xtr, R_env, R_ls)
         model.center = 0
 
         with torch.no_grad():
-            nlls = [model.nll(Xte[i:i + 1024]) for i in range(0, Xte.shape[0], 1024)]
+            nlls = [model.nll(Xte[i:i + 1024],
+                              None if cte is None else cte[i:i + 1024])
+                    for i in range(0, Xte.shape[0], 1024)]
             bits = float(torch.cat(nlls).mean() / math.log(2))
         res = model.residual()
         log(f"  sweep{sw} test={bits:.3f} bits residual={res:.2e} [{time.time() - t0:.0f}s]")
         if res > 1e-4:
             raise AssertionError(
                 f"gauge residual drifted to {res:.2e} during sweep {sw}; "
-                "Z = ||A_center||_F^2 is no longer trustworthy and neither is the loss")
+                "the mixed-gauge Z is no longer trustworthy and neither is the loss")
         history.append({"sweep": sw, "test_bits": bits, "residual": res})
 
     return {"history": history, "test_bits": history[-1]["test_bits"],
