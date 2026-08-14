@@ -39,6 +39,37 @@ MODEL = "LiquidAI/LFM2.5-230M-Base"
 OUT = HERE / ".." / "data" / "latents.pt"
 
 
+def _bisect_tree(emb, small=32):
+    """A balanced binary tree over the vocabulary, from the output embedding.
+
+    The bit pattern of a token id is a path down a binary tree: sixteen bits,
+    sixteen levels, 65536 leaves. Raw BPE ids make that tree arbitrary, which
+    is why a low-rank chain cannot exploit it and why frequency-rank
+    relabelling helps at all. This builds the tree so that sibling subtrees
+    hold tokens the model already treats alike -- recursive bisection at the
+    median of the top principal component, which is exactly balanced by
+    construction and so yields a fixed-depth code.
+
+    Returns the leaf order: `order[k]` is the token id at position k, so its
+    rank in this ordering is the path to it. Tied embeddings mean this matrix
+    is also the output head, i.e. precisely the geometry the softmax reads.
+    """
+    def rec(idx):
+        if idx.numel() <= small:
+            X = emb[idx] - emb[idx].mean(0, keepdim=True)
+            if idx.numel() <= 2:
+                return idx
+            _, _, V = torch.pca_lowrank(X, q=1, niter=4)
+            return idx[torch.argsort(X @ V[:, 0])]
+        X = emb[idx] - emb[idx].mean(0, keepdim=True)
+        _, _, V = torch.pca_lowrank(X, q=1, niter=4)
+        order = torch.argsort(X @ V[:, 0])
+        half = idx.numel() // 2
+        return torch.cat([rec(idx[order[:half]]), rec(idx[order[half:]])])
+
+    return rec(torch.arange(emb.shape[0]))
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--model", default=MODEL)
@@ -70,6 +101,10 @@ def main():
     if V & (V - 1):
         raise ValueError(f"vocab {V} is not a power of two; the binary chain assumes it is")
 
+    emb = model.get_input_embeddings().weight.detach()
+    tree_order = _bisect_tree(emb)
+    print(f"tree ordering built over {tree_order.numel()} tokens")
+
     H, Y, B, D = [], [], [], []
     t0 = time.time()
     for n, text in enumerate(texts):
@@ -100,6 +135,7 @@ def main():
 
     torch.save({"latents": H, "targets": Y, "lm_bits": B, "doc": D,
                 "is_test": is_test, "model": a.model, "hidden_size": d,
+                "tree_order": tree_order,
                 "vocab_size": V, "max_tokens": a.max_tokens, "seed": a.seed}, OUT)
     meta = {"model": a.model, "hidden_size": d, "vocab_size": V,
             "n_documents": len(texts), "n_positions": int(H.shape[0]),

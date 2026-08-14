@@ -294,14 +294,18 @@ def token_head(args):
                           blob["lm_bits"], blob["is_test"])
     V, d = blob["vocab_size"], blob["hidden_size"]
     L = V.bit_length() - 1
-    if args.relabel:
-        # Frequency-rank relabelling: a bijection on [0, V), so no information
-        # is added or lost, but the high bits come to mean "is this a common
-        # token" instead of nothing at all. Raw BPE ids are arbitrary integers
-        # whose bit patterns a low-rank chain cannot exploit; this is the same
-        # problem MDM-Prime-v2 attacks with index shuffling, and PLAN's
-        # "Ordering" lead by another name. Ranks are computed on train only.
-        order = torch.argsort(torch.bincount(Y[~te], minlength=V), descending=True)
+    # The bit pattern of a token id is a path down a binary tree over the
+    # vocabulary: L bits, L levels, V leaves. Raw BPE ids make that tree
+    # arbitrary, which a low-rank chain cannot exploit. Both relabellings are
+    # bijections on [0, V), so neither adds nor removes information -- they
+    # only change which tokens end up as siblings. This is MDM-Prime-v2's
+    # index shuffling and PLAN's "Ordering" lead by another name.
+    if args.order != "raw":
+        if args.order == "freq":
+            order = torch.argsort(torch.bincount(Y[~te], minlength=V),
+                                  descending=True)
+        else:
+            order = blob["tree_order"]
         rank = torch.empty(V, dtype=torch.long)
         rank[order] = torch.arange(V)
         Y = rank[Y]
@@ -342,12 +346,13 @@ def token_head(args):
                 ctr = ctr[torch.randperm(ctr.shape[0], generator=g)]
                 cte = cte[torch.randperm(cte.shape[0], generator=g)]
         tag = f"c={c}" + (" (shuffled latents)" if shuffled else "")
-        print(f"[chain {tag} r={args.r}]")
+        print(f"[chain {tag} r={args.r} order={args.order}]")
         torch.manual_seed(args.seed)
         m = SweepChain(L, 2, args.r, entry=c)
         res = sweep_train(m, Xtr, Xte, args.sweeps, lr=args.lr,
                           steps_per_site=args.steps_per_site, ctr=ctr, cte=cte)
         out.append({"entry": c, "shuffled_latents": shuffled,
+                    "order": args.order,
                     "bits_per_token": res["test_bits"],
                     "lm_head_bits_per_token": round(lm_test, 3),
                     "chain_params": res["params"], "softmax_head_params": d * V,
@@ -395,8 +400,10 @@ if __name__ == "__main__":
     p.add_argument("--steps-per-site", type=int, default=15)
     p.add_argument("--raw-latent", action="store_true",
                    help="token-head only: no centring, no PCA; just normalise")
-    p.add_argument("--relabel", action="store_true",
-                   help="token-head only: relabel tokens by train frequency rank")
+    p.add_argument("--order", default="raw", choices=["raw", "freq", "tree"],
+                   help="token-head only: vocabulary ordering, i.e. which binary "
+                        "tree the chain walks (raw BPE, frequency rank, or the "
+                        "embedding-bisection tree built in build_latents.py)")
     p.add_argument("--control", action="store_true",
                    help="context-staircase only: add shuffled-context arms at matched params")
     p.add_argument("--entries", default="1,8",
