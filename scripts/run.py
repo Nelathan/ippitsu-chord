@@ -362,7 +362,8 @@ def token_head(args):
         torch.manual_seed(args.seed)
         m = SweepChain(L, 2, args.r, entry=entry)
         res = sweep_train(m, Xtr, Xte, args.sweeps, lr=args.lr,
-                          steps_per_site=args.steps_per_site, ctr=ctr, cte=cte)
+                          steps_per_site=args.steps_per_site, ctr=ctr, cte=cte,
+                          mup=args.mup)
         out.append({"entry": entry, "shuffled_latents": shuffled,
                     "order": args.order, "magnitude": args.magnitude,
                     "bits_per_token": res["test_bits"],
@@ -410,6 +411,9 @@ if __name__ == "__main__":
     p.add_argument("--lr", type=float, default=0.01)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--steps-per-site", type=int, default=15)
+    p.add_argument("--mup", action="store_true",
+                   help="token-head only: scale per-site lr by 1/fan_in "
+                        "(see sweep._mup_lr_scale)")
     p.add_argument("--raw-latent", action="store_true",
                    help="token-head only: no centring, no PCA; just normalise")
     p.add_argument("--magnitude", action="store_true",

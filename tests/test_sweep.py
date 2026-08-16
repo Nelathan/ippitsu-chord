@@ -15,7 +15,9 @@ from ippitsu.gauge import _sym_sqrt
 from ippitsu.sweep import (
     SweepChain,
     _build_right_stack,
+    _cosine_lr,
     _left_partition,
+    _mup_lr_scale,
     _shift_left,
     _shift_right,
     sweep_train,
@@ -231,3 +233,29 @@ def test_continuous_context_is_normalised():
         with torch.no_grad():
             p = torch.exp(-model.nll(allx, vb))
         assert abs(float(p.sum()) - 1.0) < 1e-4, f"v={v.tolist()}"
+
+
+def test_cosine_lr_warmup_peak_and_floor():
+    """Warms up from 0 to lr over the first 5% of sweeps, ends at 5% of lr,
+    and never dips below the floor or exceeds the peak in between."""
+    n_sweeps, lr = 101, 0.01  # n_sweeps - 1 = 100, so 5% warmup lands on sweep 5 exactly
+    assert _cosine_lr(0, n_sweeps, lr) == 0.0
+    assert abs(_cosine_lr(5, n_sweeps, lr) - lr) < 1e-9
+    assert abs(_cosine_lr(n_sweeps - 1, n_sweeps, lr) - 0.05 * lr) < 1e-9
+    values = [_cosine_lr(sw, n_sweeps, lr) for sw in range(n_sweeps)]
+    assert all(0.0 <= v <= lr + 1e-9 for v in values)  # warmup rises from 0
+    assert all(0.05 * lr - 1e-9 <= v for v in values[5:])  # post-warmup floor
+
+
+def test_cosine_lr_single_sweep_is_flat():
+    assert _cosine_lr(0, 1, 0.01) == 0.01
+
+
+def test_mup_lr_scale_anchors_plateau_and_inverts_with_fan_in():
+    """Plateau fan-in (d_in == r) is untouched; a wider entry gets a smaller
+    scale and a narrower taper site gets a larger one -- 1/fan_in, not the
+    step-count schedule's fan-in-proportional direction."""
+    r = 256
+    assert _mup_lr_scale(r, r) == 1.0
+    assert _mup_lr_scale(1024, r) < 1.0
+    assert _mup_lr_scale(8, r) > 1.0

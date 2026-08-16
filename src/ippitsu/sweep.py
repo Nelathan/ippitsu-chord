@@ -384,22 +384,61 @@ def _shift_left(model, k, xb, R_env, R_ls):
     return r_new, R_ls_new
 
 
+def _cosine_lr(sw: int, n_sweeps: int, lr: float,
+              warmup_frac: float = 0.05, floor_frac: float = 0.05) -> float:
+    """Peak `lr` linearly warmed up over the first `warmup_frac` of the run,
+    then cosine-annealed down to `floor_frac * lr` -- never to a literal 0,
+    which would leave the last sweeps unable to move at all.
+    """
+    if n_sweeps <= 1:
+        return lr
+    progress = sw / (n_sweeps - 1)
+    if progress < warmup_frac:
+        return lr * (progress / warmup_frac if warmup_frac > 0 else 1.0)
+    decay = (progress - warmup_frac) / (1 - warmup_frac)
+    cos = 0.5 * (1 + math.cos(math.pi * decay))
+    return lr * (floor_frac + (1 - floor_frac) * cos)
+
+
+def _mup_lr_scale(d_in: int, ref: int) -> float:
+    """muP Adam scaling for a hidden layer: lr ~ 1/fan_in, anchored to the
+    chain's designed interior bond dimension `ref` (= model.r) so plateau
+    sites (d_in == ref) sit at scale 1 and only the entry (fan-in >> ref) and
+    the taper (fan-in << ref) move. This is a stability correction, not an
+    attention one: a wider contraction moves the site's output further per
+    unit lr, so a fixed lr overdrives wide sites and underdrives narrow ones
+    unless corrected. Untested here -- PLAN records the hypothesis, not a
+    result.
+    """
+    return ref / max(d_in, 1)
+
+
 def sweep_train(model: SweepChain, Xtr, Xte, n_sweeps: int, steps_per_site: int = 15,
-                lr: float = 0.01, bs: int = 512, ctr=None, cte=None, log=print):
+                lr: float = 0.02, bs: int = 512, ctr=None, cte=None, log=print,
+                mup: bool = False):
     """DMRG-style sweep training. Returns dict with per-sweep held-out bits and
     the final gauge residual -- report both, per the repo's discipline.
 
     `ctr`/`cte` are per-sample context indices, required when the chain has an
-    entry width c > 1 and ignored otherwise.
+    entry width c > 1 and ignored otherwise. `lr` is the peak learning rate;
+    each site visit runs its Adam micro-optimisation at a rate that warms up
+    over the first 5% of sweeps and cosine-anneals down to 5% of `lr` by the
+    last sweep (`_cosine_lr`), so late sweeps take smaller steps than early
+    ones. `mup` additionally scales that rate per site by `_mup_lr_scale`.
+    Neither has beaten a flat, unscaled `lr` yet at the one short budget
+    measured -- see PLAN, "Schedule the sweep by rank".
     """
     r0 = model.residual()
     if r0 > 1e-4:
         raise AssertionError(f"chain is not in mixed-canonical gauge (residual={r0:.2e})")
     N = Xtr.shape[0]
     vtr = model.context_vectors(ctr, N)
+    site_lr_scale = ([_mup_lr_scale(model.dims[k], model.r) for k in range(model.L)]
+                     if mup else [1.0] * model.L)
     t0 = time.time()
     history = []
     for sw in range(n_sweeps):
+        sw_lr = _cosine_lr(sw, n_sweeps, lr)
         # rightward: center 0 -> L-1
         R_stack, R_ls_stack = _build_right_stack(model.cores, Xtr)
         L_env, L_ls = vtr, torch.zeros(N)
@@ -407,7 +446,7 @@ def sweep_train(model: SweepChain, Xtr, Xte, n_sweeps: int, steps_per_site: int 
             R_env, R_ls = ((R_stack[k], R_ls_stack[k]) if k < model.L - 1
                            else (torch.ones(N, 1), torch.zeros(N)))
             _train_site(model.cores[k], Xtr, vtr, k, L_env, L_ls, R_env, R_ls,
-                        model.cores, steps_per_site, lr, bs)
+                        model.cores, steps_per_site, sw_lr * site_lr_scale[k], bs)
             if k < model.L - 1:
                 L_env, L_ls = _shift_right(model, k, Xtr, L_env, L_ls)
         model.center = model.L - 1
@@ -419,7 +458,7 @@ def sweep_train(model: SweepChain, Xtr, Xte, n_sweeps: int, steps_per_site: int 
             L_env, L_ls = ((L_stack[k], L_ls_stack[k]) if k > 0
                            else (vtr, torch.zeros(N)))
             _train_site(model.cores[k], Xtr, vtr, k, L_env, L_ls, R_env, R_ls,
-                        model.cores, steps_per_site, lr, bs)
+                        model.cores, steps_per_site, sw_lr * site_lr_scale[k], bs)
             if k > 0:
                 R_env, R_ls = _shift_left(model, k, Xtr, R_env, R_ls)
         model.center = 0

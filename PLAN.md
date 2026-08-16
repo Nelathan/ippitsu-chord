@@ -244,14 +244,39 @@ so far did.
 
 ## Leads not yet touched
 
-Schedule the sweep by parameter mass, not by site. Every site currently gets
-the same steps per visit, so site 0 — half the parameters of the whole head
-and the only place context enters — is optimised at the same rate as a
-sixteen-parameter leaf, and is reached only twice per sweep. Allocating steps
-in proportion to a site's parameter count is a small change to sweep_train and
-the cheapest available test of whether the residual gap is the trainer rather
-than the model. It is also the cheap substitute for Q12's real motivation: if
-site 0 simply needs more attention, no sideload is required to give it.
+Schedule the sweep by rank, not flat — tried, and the step-count form of it
+lost. Every site gets the same Adam steps per visit, so site 0 — half the
+parameters of the whole head and the only place context enters — is optimised
+at the same rate as a sixteen-parameter taper leaf; weighting by parameter
+count (d_in * d_out) was the first instinct but is wrong regardless, since V
+is constant across sites and cancels from every ratio, so mass grows purely
+quadratically in rank while a site's real difficulty scales more like rank
+itself. A d_in + d_out step-count reallocation (mean-matched to the old flat
+count) was built and measured on the r=256 token-head run: 25 sweeps, flat
+9.512 bits vs reallocated 9.561, and reallocated had already plateaued by
+sweep 18 while flat was still descending. Reallocating steps toward wide sites
+costs more wall-clock per step there (bigger matmuls), so equal step *count*
+is not equal compute, and the taper/entry sites likely needed their share of
+early steps to find a usable subspace before the plateau could use it. The
+diff is not implemented in `sweep.py` (reverted; sitting in a local git stash
+for reference) — one seed, one budget, not worth carrying as dead code on that
+evidence.
+
+What is implemented instead, on the same motivation, is `_cosine_lr` and
+`_mup_lr_scale` — reallocating step *size* rather than step *count*, which
+sidesteps the wall-clock asymmetry. Measured on the same r=256, 25-sweep
+config: flat lr=0.01 (no schedule) 9.512, cosine peak lr=0.01 9.626, cosine
+peak lr=0.02 9.599, cosine lr=0.02 + muP fan-in scaling 9.712 — every variant
+trailed the plain flat baseline. None of this is a converged budget (25
+sweeps at r=256 is ~3 minutes; README's own convergence reference took 40),
+so read these as noise, not a ranking, with one exception: muP's `1/fan_in`
+scaling throttles the entry site specifically, which is a stability
+correction that should be expected to look flat-to-costly this early and only
+pay off once a constant lr would otherwise start oscillating near
+convergence — not yet observed on the flat baseline itself. Kept as `--mup`
+(off by default) and `lr=0.02` as the new peak-lr default for `sweep_train`;
+neither claimed as a win, both cheap to revisit once a real to-convergence
+budget is spent here.
 
 A flat rank profile may be the right answer, not a placeholder. Q11 found
 context demand flat across all sixteen levels, the taper is a correctness

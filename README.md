@@ -253,7 +253,7 @@ and measures the per-site profiles, then trains the head against them.
 ```bash
 uv run --group lm --group data python scripts/build_latents.py --docs 220
 uv run python scripts/run.py token-head --words data/latents.pt \
-    --entries 1,1024 --r 256 --sweeps 14 --order tree --raw-latent
+    --entries 1,1024 --r 256 --sweeps 25 --order tree --raw-latent --lr 0.02
 ```
 
 Runs take seconds to minutes at these sizes on a laptop CPU.
