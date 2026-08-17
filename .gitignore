@@ -8,4 +8,5 @@ dist/
 *.egg-info/
 data/*.txt
 data/*.parquet
+data/*.pt
 results/*.local.json
